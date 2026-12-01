@@ -9,6 +9,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#eef1f6;--surf:#fff;--ink:#16243b;--mute:#5d6b82;--line:#dbe1ec;--red:#b3202a;--redbg:#fbe6e7;--amber:#8a5a00;--amberbg:#fff1d6;--green:#1d6b3e;--greenbg:#dff3e6;--h1:#16243b;--h2:#2a4272;--shadow:0 6px 18px rgba(22,36,59,.08);
@@ -78,7 +79,7 @@ input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid
 var KEY='dojo-manager-v1';
 var S={students:[],att:{},paid:{},rem:{}};
 try{var raw=localStorage.getItem(KEY);if(raw){S=Object.assign(S,JSON.parse(raw));}}catch(e){}
-S.ledger=S.ledger||[];S.amt=S.amt||{};
+S.ledger=S.ledger||[];S.amt=S.amt||{};S.settings=Object.assign({dojo:'',addr:'',inst:'',sign:'',next:1},S.settings||{});S.bills=S.bills||{};
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
 var BELTS={White:'#f2f2f2',Yellow:'#f2d12e',Orange:'#f08a24',Green:'#2e9b4f',Blue:'#2a63c9',Brown:'#7a4a24',Black:'#111'};
 var PLACE={'1':'🥇 1st place','2':'🥈 2nd place','3':'🥉 3rd place','P':'Participated'};
@@ -171,7 +172,7 @@ function unpaidSummary(){
 function admCard(st){
   var h='<h2>Admission fee</h2>';
   if(!(+st.adm>0))return h+'<div class="empty">No admission fee set. Add it under Student details below.</div>';
-  return h+'<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="big-n">'+money(st.adm)+'</div>'+(st.admPaid?'<span class="tag fine">Paid'+(st.admDate?' on '+fmt(new Date(st.admDate+'T00:00')):'')+'</span>':'<span class="tag late">Unpaid</span>')+'</div><button class="btn'+(st.admPaid?'':' ok')+'" data-admtog="'+st.id+'">'+(st.admPaid?'Mark unpaid':'Mark paid')+'</button></div>';
+  return h+'<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="big-n">'+money(st.adm)+'</div>'+(st.admPaid?'<span class="tag fine">Paid'+(st.admDate?' on '+fmt(new Date(st.admDate+'T00:00')):'')+'</span>':'<span class="tag late">Unpaid</span>')+'</div><div class="acts">'+(st.admPaid?'<button class="btn pri" data-bill="'+st.id+'|adm">Send bill</button><button class="btn" data-pdf="'+st.id+'|adm">PDF</button>':'')+'<button class="btn'+(st.admPaid?'':' ok')+'" data-admtog="'+st.id+'">'+(st.admPaid?'Mark unpaid':'Mark paid')+'</button></div></div>';
 }
 function unpaidSummaryOld(){
   var rows='';
@@ -195,6 +196,57 @@ function feeIncomeBase(){
   var all=0,byM={};
   Object.keys(S.paid).forEach(function(id){var st=find(id);(S.paid[id]||[]).forEach(function(k){var a=S.amt[id+'|'+k];if(a==null)a=st?+st.fee:0;byM[k]=(byM[k]||0)+a;all+=a;});});
   return {all:all,byM:byM};
+}
+function rs(n){return 'Rs. '+Number(n).toLocaleString('en-IN');}
+function makeBill(key){
+  var p=key.split('|'),st=find(p[0]);if(!st)return null;
+  var J=window.jspdf&&window.jspdf.jsPDF;if(!J){alert('The PDF tool did not load. Check your internet and try again.');return null;}
+  var b=S.bills[key];
+  if(!b){b=S.bills[key]={no:'R'+String(S.settings.next++).padStart(4,'0'),date:ymd(new Date())};save();}
+  var isAdm=p[1]==='adm',amt=isAdm?+st.adm:(S.amt[key]!=null?+S.amt[key]:+st.fee);
+  var desc=isAdm?'Admission fee':'Monthly fee - '+MN[+p[1].slice(5)-1]+' '+p[1].slice(0,4);
+  var d=new J({unit:'mm',format:'a5'}),W=148;
+  d.setFillColor(22,36,59);d.rect(0,0,W,30,'F');
+  d.setTextColor(255,255,255);d.setFont('helvetica','bold');d.setFontSize(18);d.text(S.settings.dojo||'Karate Dojo',10,14);
+  d.setFont('helvetica','normal');d.setFontSize(9);if(S.settings.addr)d.text(d.splitTextToSize(S.settings.addr,90),10,20);
+  d.setFont('helvetica','bold');d.setFontSize(12);d.text('FEE RECEIPT',W-10,14,{align:'right'});
+  d.setTextColor(22,36,59);d.setFontSize(10);d.setFont('helvetica','normal');
+  d.text('Receipt no: '+b.no,10,42);d.text('Date: '+fmt(new Date(b.date+'T00:00')),W-10,42,{align:'right'});
+  d.setFont('helvetica','bold');d.text('Received from',10,54);d.setFont('helvetica','normal');
+  d.text(st.name,10,60);d.text(st.belt+' belt'+(st.phone?'   |   '+st.phone:''),10,66);
+  d.setFillColor(238,241,246);d.rect(10,76,W-20,9,'F');d.setFont('helvetica','bold');d.text('Description',13,82);d.text('Amount',W-13,82,{align:'right'});
+  d.setFont('helvetica','normal');d.text(desc,13,93);d.text(rs(amt),W-13,93,{align:'right'});
+  d.setDrawColor(200,200,200);d.line(10,98,W-10,98);
+  d.setFont('helvetica','bold');d.setFontSize(12);d.text('Total paid',13,108);d.text(rs(amt),W-13,108,{align:'right'});
+  d.setTextColor(29,107,62);d.setFontSize(16);d.text('PAID',10,128);d.setTextColor(22,36,59);
+  if(S.settings.sign){try{d.addImage(S.settings.sign,'PNG',W-62,116,44,18);}catch(e){}}
+  d.setDrawColor(22,36,59);d.line(W-65,136,W-10,136);d.setFontSize(9);d.setFont('helvetica','normal');
+  d.text('Authorised signatory',W-37.5,141,{align:'center'});if(S.settings.inst)d.text(S.settings.inst,W-37.5,146,{align:'center'});
+  d.setFontSize(8);d.setTextColor(120,120,120);d.text('Thank you. This is a computer generated receipt.',W/2,200,{align:'center'});
+  return {d:d,name:st.name.replace(/[^a-z0-9]+/gi,'-')+'-'+b.no+'.pdf',st:st,desc:desc,amt:amt};
+}
+function saveBill(key){var r=makeBill(key);if(r)r.d.save(r.name);}
+function shareBill(key){
+  var r=makeBill(key);if(!r)return;
+  var file=new File([r.d.output('blob')],r.name,{type:'application/pdf'});
+  var msg='Hi, here is the receipt for '+r.st.name+' ('+r.desc+', '+rs(r.amt)+'). Thank you!';
+  if(navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],text:msg}).catch(function(){});return;}
+  r.d.save(r.name);
+  var ph=phoneOf(r.st);
+  if(ph)window.open('https://wa.me/'+ph+'?text='+encodeURIComponent(msg+' (Receipt PDF attached.)'),'_blank');
+}
+function settingsView(){
+  var s=S.settings;
+  return '<h2>Bill settings</h2><form class="card" id="setf"><label class="full">Dojo name<input name="dojo" value="'+esc(s.dojo)+'" placeholder="Name shown on the bill"></label><label class="full">Address and phone<input name="addr" value="'+esc(s.addr)+'"></label><label class="full">Signatory name<input name="inst" value="'+esc(s.inst)+'" placeholder="Your name"></label><div class="full"><small style="color:var(--mute)">Signature: draw with your finger</small><canvas id="sig" width="600" height="200" style="width:100%;height:120px;background:#fff;border:1px solid var(--line);border-radius:10px;touch-action:none;margin-top:4px"></canvas><div style="margin-top:6px"><button type="button" class="btn" data-sigclear="1">Clear signature</button></div></div><button class="btn pri full" type="submit">Save bill settings</button></form>';
+}
+function initSig(){
+  var c=document.getElementById('sig');if(!c)return;
+  var x=c.getContext('2d'),down=false;x.lineWidth=4;x.lineCap='round';x.strokeStyle='#16243b';
+  if(S.settings.sign){var im=new Image();im.onload=function(){x.drawImage(im,0,0,c.width,c.height);};im.src=S.settings.sign;}
+  function pos(e){var r=c.getBoundingClientRect();return [(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height];}
+  c.onpointerdown=function(e){down=true;try{c.setPointerCapture(e.pointerId);}catch(er){}var q=pos(e);x.beginPath();x.moveTo(q[0],q[1]);c.dirty=true;e.preventDefault();};
+  c.onpointermove=function(e){if(!down)return;var q=pos(e);x.lineTo(q[0],q[1]);x.stroke();};
+  c.onpointerup=function(){down=false;};c.onpointercancel=c.onpointerup;
 }
 function accHistory(){
   var fi=feeIncome(),rows=[];
@@ -220,7 +272,7 @@ function accView(){
   h+='<h2>This month</h2><div class="row"><div class="res">🥋</div><div class="who"><b>Student fees collected</b><small>Paid fees for '+MN[mo]+', added automatically</small></div><span class="tag fine">+'+money(feeM)+'</span></div>';
   inM.forEach(function(x){h+='<div class="row"><div class="who"><b>'+esc(x.note)+'</b><small>'+fmt(new Date(x.date+'T00:00'))+'</small></div><span class="tag '+(x.type==='cr'?'fine':'late')+'">'+(x.type==='cr'?'+':'−')+money(x.amount)+'</span><button class="btn" data-delled="'+x.id+'">Delete</button></div>';});
   h+='<h2>Add entry</h2><form class="card" id="accf"><label>Type<select name="type"><option value="cr">Credit (money in)</option><option value="dr">Debit (money out)</option></select></label><label>Amount (₹)<input name="amount" type="number" min="0" step="any" required></label><label>Date<input name="date" type="date" required value="'+ymd(new Date())+'"></label><label>Note<input name="note" placeholder="Hall rent, belts, trophies" required></label><button class="btn pri full" type="submit">Add entry</button></form>';
-  h+=accHistory();
+  h+=accHistory();h+=settingsView();
   return h;
 }
 function dobSection(st){
@@ -237,7 +289,7 @@ function feeHistory(st){
   if(!ms.length)return h+'<div class="empty">Fees start from a later month.</div>';
   ms.forEach(function(k){
     var y=+k.slice(0,4),m=+k.slice(5)-1,paid=(S.paid[st.id]||[]).indexOf(k)>=0,due=new Date(y,m,st.day),late=Math.round((now-due)/864e5);
-    h+='<div class="row"><div class="who"><b>'+MN[m]+' '+y+'</b><small>'+money(st.fee)+' · due '+fmt(due)+'</small></div>'+(paid?'<span class="tag fine">Paid</span>':badge(late))+(!paid&&st.phone&&late>=-3?'<a class="btn" target="_blank" rel="noopener" href="'+waLink(st,{m:m,due:due,late:late})+'" data-rem="'+st.id+'|'+k+'">Remind</a><a class="btn" target="_blank" rel="noopener" href="'+smsLink(st,{m:m,due:due,late:late})+'" data-rem="'+st.id+'|'+k+'">SMS</a>':'')+'<button class="btn'+(paid?'':' ok')+'" data-tog="'+st.id+'|'+k+'">'+(paid?'Mark unpaid':'Mark paid')+'</button></div>';
+    h+='<div class="row"><div class="who"><b>'+MN[m]+' '+y+'</b><small>'+money(st.fee)+' · due '+fmt(due)+'</small></div>'+(paid?'<span class="tag fine">Paid</span>':badge(late))+(paid?'<button class="btn pri" data-bill="'+st.id+'|'+k+'">Send bill</button><button class="btn" data-pdf="'+st.id+'|'+k+'">PDF</button>':'')+(!paid&&st.phone&&late>=-3?'<a class="btn" target="_blank" rel="noopener" href="'+waLink(st,{m:m,due:due,late:late})+'" data-rem="'+st.id+'|'+k+'">Remind</a><a class="btn" target="_blank" rel="noopener" href="'+smsLink(st,{m:m,due:due,late:late})+'" data-rem="'+st.id+'|'+k+'">SMS</a>':'')+'<button class="btn'+(paid?'':' ok')+'" data-tog="'+st.id+'|'+k+'">'+(paid?'Mark unpaid':'Mark paid')+'</button></div>';
   });
   return h;
 }
@@ -252,7 +304,7 @@ function attSection(st){
 function render(){
   document.querySelectorAll('nav button').forEach(function(b){b.setAttribute('aria-selected',b.dataset.t===tab&&!sel);});
   var v=document.getElementById('view');
-  v.innerHTML=sel?detailView():tab==='fees'?feesView():tab==='students'?studentsView():tab==='acc'?accView():attView();
+  v.innerHTML=sel?detailView():tab==='fees'?feesView():tab==='students'?studentsView():tab==='acc'?accView():attView();initSig();
 }
 function feesView(){
   var list=[],total=0,overdue=0,soon=0;
@@ -317,12 +369,15 @@ function attView(){
   return h;
 }
 document.addEventListener('click',function(e){
-  var t=e.target.closest('[data-admtog],[data-accm],[data-delled],[data-copy],[data-qstart],[data-qskip],[data-qquit],[data-qsend],[data-t],[data-tog],[data-yr],[data-paid],[data-del],[data-open],[data-back],[data-rem],[data-saverem],[data-autorem],[data-deltour]');if(!t)return;
+  var t=e.target.closest('[data-bill],[data-pdf],[data-sigclear],[data-admtog],[data-accm],[data-delled],[data-copy],[data-qstart],[data-qskip],[data-qquit],[data-qsend],[data-t],[data-tog],[data-yr],[data-paid],[data-del],[data-open],[data-back],[data-rem],[data-saverem],[data-autorem],[data-deltour]');if(!t)return;
   var d=t.dataset,st=sel?find(sel):null;
   if(d.t){tab=d.t;sel=null;render();return;}
   if(d.open){sel=d.open;render();window.scrollTo(0,0);return;}
   if(d.back){sel=null;tab='students';render();return;}
   if(d.rem){S.rem[d.rem]=fmt(new Date());save();setTimeout(render,300);return;}
+  if(d.bill){shareBill(d.bill);return;}
+  if(d.pdf){saveBill(d.pdf);return;}
+  if(d.sigclear){var cv2=document.getElementById('sig');if(cv2){cv2.getContext('2d').clearRect(0,0,cv2.width,cv2.height);cv2.dirty=false;}S.settings.sign='';save();return;}
   if(d.admtog){var as=find(d.admtog);if(as){as.admPaid=!as.admPaid;as.admDate=as.admPaid?ymd(new Date()):'';save();render();}return;}
   if(d.accm){var pm=accM.split('-').map(Number);accM=ymd(new Date(pm[0],pm[1]-1+(+d.accm),1)).slice(0,7);render();return;}
   if(d.delled){S.ledger=S.ledger.filter(function(x){return x.id!==d.delled;});save();render();return;}
@@ -340,10 +395,11 @@ document.addEventListener('click',function(e){
   if(d.del){if(confirm('Remove this student and their records?')){S.students=S.students.filter(function(s){return s.id!==d.del;});sel=null;save();render();}}
 });
 document.addEventListener('submit',function(e){
-  var id=e.target.id;if(['addf','editf','tourf','accf'].indexOf(id)<0)return;e.preventDefault();
+  var id=e.target.id;if(['addf','editf','tourf','accf','setf'].indexOf(id)<0)return;e.preventDefault();
   var f=new FormData(e.target),st=sel?find(sel):null;
   if(id==='addf'){S.students.push({id:'s'+Date.now(),name:f.get('name').trim(),belt:f.get('belt'),phone:f.get('phone').trim(),fee:+f.get('fee'),day:Math.min(28,Math.max(1,+f.get('day'))),start:ymd(new Date()).slice(0,7),dob:f.get('dob')||'',adm:+f.get('adm')||0,admPaid:f.get('admst')==='1',admDate:f.get('admst')==='1'?ymd(new Date()):'',tours:[]});}
   if(id==='editf'&&st){st.name=f.get('name').trim();st.belt=f.get('belt');st.phone=f.get('phone').trim();st.fee=+f.get('fee');st.day=Math.min(28,Math.max(1,+f.get('day')));if(f.get('start'))st.start=f.get('start');st.dob=f.get('dob')||'';st.adm=+f.get('adm')||0;var np=f.get('admst')==='1';if(np&&!st.admPaid)st.admDate=ymd(new Date());if(!np)st.admDate='';st.admPaid=np;}
+  if(id==='setf'){var cv=document.getElementById('sig');S.settings.dojo=f.get('dojo').trim();S.settings.addr=f.get('addr').trim();S.settings.inst=f.get('inst').trim();if(cv&&cv.dirty)S.settings.sign=cv.toDataURL('image/png');}
   if(id==='accf'){S.ledger.push({id:'l'+Date.now(),date:f.get('date'),type:f.get('type'),amount:Math.max(0,+f.get('amount')||0),note:f.get('note').trim()});}
   if(id==='tourf'&&st){(st.tours=st.tours||[]).push({id:'t'+Date.now(),name:f.get('name').trim(),date:f.get('date'),type:f.get('type'),place:f.get('place')});}
   save();render();
