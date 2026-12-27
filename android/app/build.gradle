@@ -1,10 +1,12 @@
 plugins { id 'com.android.application' }
+def updatePackage = System.getenv('DOJO_UPDATE_PACKAGE') ?: 'com.shingaded70.karatedojo'
+if (!(updatePackage in ['com.shingaded70.karatedojo','com.shingaded70.karatedojo.review'])) throw new GradleException('Unexpected application ID')
 def dojoBuildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
 android {
     namespace 'com.shingaded70.karatedojo'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.shingaded70.karatedojo'
+        applicationId = updatePackage
         minSdk 23
         targetSdk 35
         manifestPlaceholders = [dojoLabel: 'Karate Dojo']
@@ -26,8 +28,8 @@ android {
     buildTypes {
         debug {
             // Install alongside the original preview: never force removal of the old app.
-            applicationIdSuffix '.review'
-            manifestPlaceholders = [dojoLabel: 'Karate Dojo Review']
+            applicationIdSuffix '.compiletest'
+            manifestPlaceholders = [dojoLabel: 'Karate Dojo Compile Test']
         }
     }
     compileOptions {
@@ -41,7 +43,10 @@ android {
         }
     }
 }
-dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.13.1'
+}
 
 tasks.register('prepareDojoAssets', Exec) {
     workingDir rootProject.projectDir.parentFile
