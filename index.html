@@ -6,6 +6,8 @@
 <title>Dojo Manager</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#16243b">
+<script src="progress.js"></script>
+<script src="install.js" defer></script>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Dojo">
@@ -66,10 +68,28 @@ input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid
 .res{font-size:1.5rem}
 .back{margin-bottom:12px}.bars{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;margin-top:12px}.bc{display:flex;flex-direction:column;align-items:center;font-size:.65rem;color:var(--mute);gap:2px}.bt{width:100%;height:70px;background:var(--bg);border-radius:6px;display:flex;align-items:flex-end;overflow:hidden}.bt i{display:block;width:100%;background:var(--red)}.yr{display:flex;justify-content:space-between;align-items:center}.cr{color:var(--green)}.dr{color:var(--red)}nav{overflow-x:auto}nav button{flex:1 0 auto;padding:11px 14px;white-space:nowrap}.sy summary{cursor:pointer}.sy summary small{display:block;color:var(--mute)}.sy h3{font-size:.8rem;margin:12px 0 2px;color:var(--red);text-transform:uppercase;letter-spacing:.03em}.sy p{margin:0;font-size:.92rem}.tg{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tc{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:var(--shadow);text-align:center}.tc svg{width:100%;height:auto;display:block}.tc b{display:block;font-size:.9rem}.tc small{color:var(--mute)}.imgc{display:block;width:100%;background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:8px;margin-bottom:12px;box-shadow:var(--shadow);cursor:pointer;text-align:center;font:inherit;color:inherit}.imgc img{width:100%;height:auto;border-radius:8px;display:block;background:#fff}.imgc b{display:block;margin-top:6px}.imgc small{color:var(--mute)}html{overscroll-behavior-y:contain}body{-webkit-tap-highlight-color:transparent}
 @media(max-width:440px){form.card{grid-template-columns:1fr}header::before{right:-70px}header h1{font-size:1.5rem}}
+#install-app{margin-top:12px;background:#fff;color:#16243b;position:relative;z-index:1;font-weight:700}
+#install-info{padding:8px 12px;background:var(--surf);color:var(--ink);border-radius:10px;max-width:340px;position:relative;z-index:1}
+[hidden]{display:none!important}
+.progress-muted{color:var(--mute);font-size:.85rem;margin:6px 0 10px}
+.progress-stats{margin-bottom:12px}
+.belt-track{display:flex;gap:8px;flex-wrap:wrap}
+.belt-step{display:flex;align-items:center;gap:4px;padding:5px 8px;border:1px solid var(--line);border-radius:9px;font-size:.78rem}
+.belt-step.current{border:2px solid var(--red);font-weight:800}
+.belt-step i{display:inline-block;width:20px;height:8px;border:1px solid #888;border-radius:2px}
+.skill-line{display:grid;grid-template-columns:1fr auto;gap:4px;margin:10px 0;font-size:.9rem}
+.skill-line progress{grid-column:1/-1;width:100%;height:12px;accent-color:var(--red)}
+.progress-note{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem}
+.progress-chart{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 5px;margin-top:8px}
+.progress-chart .bt{height:60px}
+.progress-history summary{cursor:pointer;font-weight:600}
+#progress-section textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;resize:vertical}
+@media(min-width:540px){.progress-chart{grid-template-columns:repeat(12,minmax(0,1fr))}}
+@media(max-width:360px){.progress-stats{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
-<header><div><h1>Dojo Manager</h1><p>Students, fees, attendance and tournaments</p></div></header>
+<header><div><h1>Dojo Manager</h1><p>Students, fees, attendance and tournaments</p><button id="install-app" class="btn" type="button" hidden>Install app</button><p id="install-info" hidden>In Chrome on Android, open the menu and choose Install app or Add to Home screen. On iPhone, use Safari’s Share menu and Add to Home Screen. Keep using the same browser profile.</p></div></header>
 <main>
 <nav role="tablist">
 <button role="tab" data-t="fees" aria-selected="true">Fees</button>
@@ -84,16 +104,17 @@ input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid
 <script>
 var KEY='dojo-manager-v1';
 var S={students:[],att:{},paid:{},rem:{}};
-try{var raw=localStorage.getItem(KEY);if(raw){S=Object.assign(S,JSON.parse(raw));}}catch(e){}
+var storageBlocked=false;
+try{var raw=localStorage.getItem(KEY);if(raw!==null){var loaded=JSON.parse(raw);if(!loaded||!Array.isArray(loaded.students))throw Error('Invalid saved data');S=Object.assign(S,loaded);}}catch(e){storageBlocked=true;alert('Existing data could not be read. Saving is disabled to protect it. Do not clear your browser data.');}
 S.ledger=S.ledger||[];S.amt=S.amt||{};S.settings=Object.assign({dojo:'',addr:'',inst:'',sign:'',next:1},S.settings||{});S.bills=S.bills||{};
 (function(){
   var mx=+S.settings.sid||0;
   S.students.forEach(function(s){var v=parseInt((s.code||'').slice(3),10);if(v>mx)mx=v;});
   S.settings.sid=mx;
   S.students.slice().sort(function(a,b){return String(a.id).localeCompare(String(b.id),undefined,{numeric:true});}).forEach(function(s){if(!s.code){S.settings.sid++;s.code='DJ-'+String(S.settings.sid).padStart(4,'0');}});
-  save();
+  if(!storageBlocked&&raw!==null)save();
 })();
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+function save(){if(storageBlocked)return false;try{localStorage.setItem(KEY,JSON.stringify(S));return true;}catch(e){alert('Could not save. Your previous saved data is unchanged. Free storage or download a backup.');return false;}}
 var BELTS={White:'#f2f2f2',Yellow:'#f2d12e',Orange:'#f08a24',Green:'#2e9b4f',Blue:'#2a63c9',Brown:'#7a4a24',Black:'#111'};
 var PLACE={'1':'🥇 1st place','2':'🥈 2nd place','3':'🥉 3rd place','P':'Participated'};
 var tab='fees',sel=null,attDate=ymd(new Date()),attYear=new Date().getFullYear(),queue=[],qi=0,accM=ymd(new Date()).slice(0,7),Q='';
@@ -334,19 +355,21 @@ function applyBackup(txt){
   try{
     var o=JSON.parse(txt),d=(o&&o.data)?o.data:o;
     if(!d||!Array.isArray(d.students))return false;
-    try{localStorage.setItem('dojo-manager-before-restore',JSON.stringify(S));}catch(e){}
+    if(storageBlocked)return false;
+    var previous=S;
+    localStorage.setItem('dojo-manager-before-restore',JSON.stringify(S));
     S=Object.assign({students:[],att:{},paid:{},rem:{},ledger:[],amt:{},bills:{},settings:{}},d);
     S.settings=Object.assign({dojo:'',addr:'',inst:'',sign:'',next:1},S.settings||{});
-    fixCodes();save();render();return true;
-  }catch(e){return false;}
+    fixCodes();if(!save()){S=previous;return false;}render();return true;
+  }catch(e){if(previous)S=previous;return false;}
 }
 var rstArmed=false;
 function doBackup(kind,btn){
   var txt=bkText(),name='dojo-backup-'+ymd(new Date())+'.json';
   function stamp(){S.settings.lastBackup=ymd(new Date());save();}
   if(kind==='copy'){
-    var fb=function(){var ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand('copy');}catch(e){}document.body.removeChild(ta);if(ok){stamp();bkMsg('Backup copied. Paste it somewhere safe, such as WhatsApp to yourself.');}else bkMsg('Copy failed. Try Share backup or Download file.');};
-    try{navigator.clipboard.writeText(txt).then(function(){stamp();bkMsg('Backup copied. Paste it somewhere safe, such as WhatsApp to yourself.');},fb);}catch(e){fb();}
+    var fb=function(){var ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand('copy');}catch(e){}document.body.removeChild(ta);if(ok){stamp();bkMsg('Backup copied. Store it in a private, secure location.');}else bkMsg('Copy failed. Try Share backup or Download file.');};
+    try{navigator.clipboard.writeText(txt).then(function(){stamp();bkMsg('Backup copied. Store it in a private, secure location.');},fb);}catch(e){fb();}
     return;
   }
   if(kind==='share'){
@@ -372,7 +395,7 @@ function doBackup(kind,btn){
 }
 function backupView(){
   var lb=S.settings.lastBackup?'Last backup: '+fmt(new Date(S.settings.lastBackup+'T00:00')):'No backup made yet';
-  return '<h2>Backup and restore</h2><div class="card"><b>'+lb+'</b><p style="margin:6px 0 10px;font-size:.9rem;color:var(--mute)">Keep a copy of all your data: students, fees, attendance, tournaments, accounts and bill settings. Save it somewhere safe, such as WhatsApp to yourself or email. Make one regularly.</p><div class="acts"><button class="btn pri" data-bk="share">Share backup</button><button class="btn" data-bk="copy">Copy backup</button><button class="btn" data-bk="file">Download file</button></div><label class="f" style="margin-top:14px">Restore: paste a backup here<textarea id="rst" rows="4" placeholder="Paste backup text" style="font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%"></textarea></label><div class="acts" style="margin-top:8px"><button class="btn" data-bk="restore">Restore from pasted text</button><label class="btn" style="cursor:pointer">Choose backup file<input type="file" id="rstf" accept=".json,application/json,text/plain" style="display:none"></label></div><p id="bkmsg" style="margin:8px 0 0;font-size:.85rem;color:var(--mute)"></p></div>';
+  return '<h2>Backup and restore</h2><div class="card"><b>'+lb+'</b><p style="margin:6px 0 10px;font-size:.9rem;color:var(--mute)">Keep a copy of all your data: students, progress, fees, attendance, tournaments, accounts and bill settings. Backups contain private student information. Download to a secure location and make one regularly.</p><div class="acts"><button class="btn pri" data-bk="share">Share backup</button><button class="btn" data-bk="copy">Copy backup</button><button class="btn" data-bk="file">Download file</button></div><label class="f" style="margin-top:14px">Restore: paste a backup here<textarea id="rst" rows="4" placeholder="Paste backup text" style="font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%"></textarea></label><div class="acts" style="margin-top:8px"><button class="btn" data-bk="restore">Restore from pasted text</button><label class="btn" style="cursor:pointer">Choose backup file<input type="file" id="rstf" accept=".json,application/json,text/plain" style="display:none"></label></div><p id="bkmsg" style="margin:8px 0 0;font-size:.85rem;color:var(--mute)"></p></div>';
 }
 function accHistory(){
   var fi=feeIncome(),rows=[];
@@ -489,6 +512,7 @@ function detailView(){
   var n=Object.keys(S.att).filter(function(d){return S.att[d].indexOf(st.id)>=0;}).length;
   var h='<button class="btn back" data-back="1">← All students</button>';
   h+='<div class="card" style="display:flex;gap:14px;align-items:center">'+avatar(st,true)+'<div><div style="font-size:1.3rem;font-weight:800">'+esc(st.name)+'</div><div style="margin:2px 0"><span class="tag soon">ID '+esc(st.code||'-')+'</span></div><small style="color:var(--mute)"><span class="belt" style="background:'+BELTS[st.belt]+'"></span>'+st.belt+' belt · '+n+' classes attended</small><div><small style="color:var(--mute)">Admitted on '+(st.joined?fmt(new Date(st.joined+'T00:00')):'not set')+'</small></div><div class="medals">'+medals(st)+'</div></div></div>';
+  h+=DojoProgress.view(st);
   h+=dobSection(st);
   h+='<h2>Fees</h2><div class="card"><div class="big-n" style="color:'+(r>0?'var(--red)':'var(--green)')+'">'+money(r)+'</div><small style="color:var(--mute)">remaining · monthly fee '+money(st.fee)+', due on the '+st.day+'</small>'+
   '<div class="inl" style="margin-top:12px"><label class="f">Edit fees remaining (₹)<input id="remf" type="number" min="0" value="'+r+'"></label><button class="btn pri" data-saverem="1">Save</button></div>'+
@@ -548,7 +572,7 @@ document.addEventListener('submit',function(e){
   var id=e.target.id;if(['addf','editf','tourf','accf','setf'].indexOf(id)<0)return;e.preventDefault();
   var f=new FormData(e.target),st=sel?find(sel):null;
   if(id==='addf'){S.students.push({id:'s'+Date.now(),code:nextCode(),name:f.get('name').trim(),belt:f.get('belt'),phone:f.get('phone').trim(),fee:+f.get('fee'),day:Math.min(28,Math.max(1,+f.get('day'))),start:(f.get('joined')||ymd(new Date())).slice(0,7),joined:f.get('joined')||ymd(new Date()),dob:f.get('dob')||'',adm:+f.get('adm')||0,admPaid:f.get('admst')==='1',admDate:f.get('admst')==='1'?ymd(new Date()):'',tours:[]});}
-  if(id==='editf'&&st){st.name=f.get('name').trim();st.belt=f.get('belt');st.phone=f.get('phone').trim();st.fee=+f.get('fee');st.day=Math.min(28,Math.max(1,+f.get('day')));if(f.get('start'))st.start=f.get('start');st.dob=f.get('dob')||'';st.joined=f.get('joined')||'';st.adm=+f.get('adm')||0;var np=f.get('admst')==='1';if(np&&!st.admPaid)st.admDate=ymd(new Date());if(!np)st.admDate='';st.admPaid=np;}
+  if(id==='editf'&&st){st.name=f.get('name').trim();if(st.belt!==f.get('belt'))DojoProgress.recordBelt(st,f.get('belt'),ymd(new Date()),'Updated in student details');st.phone=f.get('phone').trim();st.fee=+f.get('fee');st.day=Math.min(28,Math.max(1,+f.get('day')));if(f.get('start'))st.start=f.get('start');st.dob=f.get('dob')||'';st.joined=f.get('joined')||'';st.adm=+f.get('adm')||0;var np=f.get('admst')==='1';if(np&&!st.admPaid)st.admDate=ymd(new Date());if(!np)st.admDate='';st.admPaid=np;}
   if(id==='setf'){var cv=document.getElementById('sig');S.settings.dojo=f.get('dojo').trim();S.settings.addr=f.get('addr').trim();S.settings.inst=f.get('inst').trim();if(cv&&cv.dirty)S.settings.sign=cv.toDataURL('image/png');}
   if(id==='accf'){S.ledger.push({id:'l'+Date.now(),date:f.get('date'),type:f.get('type'),amount:Math.max(0,+f.get('amount')||0),note:f.get('note').trim()});}
   if(id==='tourf'&&st){(st.tours=st.tours||[]).push({id:'t'+Date.now(),name:f.get('name').trim(),date:f.get('date'),type:f.get('type'),place:f.get('place')});}
@@ -567,7 +591,7 @@ document.addEventListener('change',function(e){
   }
 });
 render();
-try{if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js");}}catch(e){}
+
 </script>
 </body>
 </html>
