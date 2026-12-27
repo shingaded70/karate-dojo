@@ -57,3 +57,34 @@ test('failed progress save rolls back memory and preserves last stored data',()=
   assert.equal(a.ctx.S.students[0].belt,'White');
   assert.deepEqual(a.stored(),before);
 });
+test('weekly and monthly report periods use completed dates and local calendar',()=>{
+  const {ctx}=setup();
+  const weekly=ctx.DojoProgress.period('weekly',false,new Date(2025,0,8,12));
+  assert.equal(weekly.start,'2024-12-30');assert.equal(weekly.end,'2025-01-05');
+  const monthly=ctx.DojoProgress.period('monthly',false,new Date(2025,0,8,12));
+  assert.equal(monthly.start,'2024-12-01');assert.equal(monthly.end,'2024-12-31');
+  assert.equal(ctx.DojoProgress.period('weekly',true,new Date(2025,0,8,12)).end,'2025-01-08');
+});
+test('parent report includes only selected student and in-period attendance and scores',()=>{
+  const a=setup(),values={date:'2025-01-02',remarks:'Practice kata'};
+  for(let i=0;i<6;i++)values['skill'+i]='80';
+  a.submit('progressf',values);
+  a.ctx.S.students[1].assessments=[{date:'2025-01-02',scores:[1,1,1,1,1,1],remarks:'Other student private'}];
+  const p=a.ctx.DojoProgress.period('weekly',false,new Date(2025,0,8,12));
+  const r=a.ctx.DojoProgress.report(a.ctx.S.students[0],p);
+  assert.equal(r.present,1);assert.equal(r.held,2);assert.equal(r.score,80);
+  assert.ok(r.message.includes('Practice kata'));
+  assert.ok(!r.message.includes('Other student private'));assert.ok(!r.message.includes('Second'));
+  assert.ok(r.message.includes('2024-12-30 to 2025-01-05'));
+  assert.equal(a.ctx.DojoProgress.report(a.ctx.S.students[0],a.ctx.DojoProgress.period('monthly',false,new Date(2025,0,8))).score,null);
+});
+test('sent history is explicitly saved once and included in backup without changing other data',()=>{
+  const a=setup(),s=a.ctx.S.students[0],p=a.ctx.DojoProgress.period('weekly',false,new Date(2025,0,8));
+  assert.equal(a.ctx.DojoProgress.schedule(s),'monthly');
+  assert.equal(a.ctx.DojoProgress.recordSent(s,p),true);
+  assert.equal(a.ctx.DojoProgress.recordSent(s,p),false);
+  assert.equal(a.stored().students[0].reportHistory.length,1);
+  assert.equal(JSON.parse(a.ctx.bkText()).data.students[0].reportHistory[0].key,p.key);
+  assert.deepEqual(a.stored().students[1],legacy.students[1]);
+  assert.deepEqual(a.stored().att,legacy.att);
+});
