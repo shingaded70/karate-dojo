@@ -86,6 +86,35 @@ input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid
 #progress-section textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;resize:vertical}
 @media(min-width:540px){.progress-chart{grid-template-columns:repeat(12,minmax(0,1fr))}}
 @media(max-width:360px){.progress-stats{grid-template-columns:1fr 1fr}}
+/* Compact, adaptive navigation and safe phone widths */
+header{padding-bottom:24px}
+header div{z-index:1}
+header p{max-width:calc(100% - 110px)}
+main{margin:0 auto;padding-top:12px}
+nav{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));overflow:visible}
+nav button{min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:.82rem;padding:11px 3px}
+.stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+.stat,.card,.row,form.card>*,form.card label,.inl label{min-width:0;overflow-wrap:anywhere}
+.stat b{overflow-wrap:anywhere}
+.row .who{flex:1 1 min(170px,100%)}
+.acts>.btn{max-width:100%;white-space:normal;text-align:center}
+.report-card summary{cursor:pointer;font-weight:700}
+.report-card pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+.report-card label{display:block;margin:10px 0 5px;font-size:.85rem;color:var(--mute)}
+.report-card select{margin-bottom:8px}
+.report-card .acts{margin-top:8px}
+@media(max-width:620px){
+ header{padding:calc(16px + env(safe-area-inset-top,0px)) 16px 18px}
+ header::after{display:none}header::before{width:90px;height:90px;right:-48px;top:-48px;opacity:.65}
+ header h1{font-size:1.45rem}header p{max-width:100%;font-size:.82rem;margin-top:4px}
+ main{padding:10px 12px calc(32px + env(safe-area-inset-bottom,0px))}
+ nav{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin-bottom:12px}
+ nav button{font-size:.77rem;min-height:42px;padding:7px 2px;overflow-wrap:normal}
+ .stats{gap:6px}.stat{padding:9px}.stat b{font-size:1.1rem}.stat span{font-size:.72rem}
+ .row{padding:11px;gap:8px}.row .who{flex:1 1 120px}
+ .acts{gap:6px}.btn{min-height:42px;padding:9px 10px;font-size:.86rem}
+}
+@media(max-width:340px){nav{grid-template-columns:repeat(3,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -96,6 +125,7 @@ input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid
 <button role="tab" data-t="students" aria-selected="false">Students</button>
 <button role="tab" data-t="att" aria-selected="false">Attendance</button>
 <button role="tab" data-t="acc" aria-selected="false">Accounts</button>
+<button role="tab" data-t="reports" aria-selected="false">Reports</button>
 <button role="tab" data-t="syl" aria-selected="false">Syllabus</button>
 <button role="tab" data-t="tech" aria-selected="false">Techniques</button>
 </nav>
@@ -453,7 +483,7 @@ function attSection(st){
 function render(){
   document.querySelectorAll('nav button').forEach(function(b){b.setAttribute('aria-selected',b.dataset.t===tab&&!sel);});
   var v=document.getElementById('view');
-  v.innerHTML=sel?detailView():tab==='fees'?feesView():tab==='students'?studentsView():tab==='acc'?accView():tab==='syl'?sylView():tab==='tech'?techView():attView();initSig();
+  v.innerHTML=sel?detailView():tab==='fees'?feesView():tab==='students'?studentsView():tab==='acc'?accView():tab==='reports'?DojoProgress.reportsView():tab==='syl'?sylView():tab==='tech'?techView():attView();initSig();
 }
 function feesView(){
   var list=[],total=0,overdue=0,soon=0;
