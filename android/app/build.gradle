@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 def updatePackage = System.getenv('DOJO_UPDATE_PACKAGE') ?: 'com.shingaded70.karatedojo'
-if (!(updatePackage in ['com.shingaded70.karatedojo','com.shingaded70.karatedojo.review'])) throw new GradleException('Unexpected application ID')
+if (!(updatePackage in ['com.shingaded70.karatedojo','com.shingaded70.karatedojo.review','com.shingaded70.karatedojo.stable'])) throw new GradleException('Unexpected application ID')
 def dojoBuildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
 android {
     namespace 'com.shingaded70.karatedojo'
@@ -9,7 +9,7 @@ android {
         applicationId = updatePackage
         minSdk 23
         targetSdk 35
-        manifestPlaceholders = [dojoLabel: 'Karate Dojo']
+        manifestPlaceholders = [dojoLabel: updatePackage.endsWith('.stable') ? 'Karate Dojo Stable' : 'Karate Dojo']
         versionCode = dojoBuildNumber
         versionName = '1.0.' + dojoBuildNumber
     }
