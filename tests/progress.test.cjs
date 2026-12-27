@@ -88,3 +88,31 @@ test('sent history is explicitly saved once and included in backup without chang
   assert.deepEqual(a.stored().students[1],legacy.students[1]);
   assert.deepEqual(a.stored().att,legacy.att);
 });
+test('PDF report payload contains only the selected student, dates and calculated progress',()=>{
+  const a=setup(),student=a.ctx.S.students[0],values={date:'2025-01-02',remarks:'Practise kata'};
+  for(let i=0;i<6;i++)values['skill'+i]='70';
+  a.submit('progressf',values);
+  class FakePdf {
+    constructor(){this.lines=[];this.pages=1;}
+    setFillColor(){} rect(){} setTextColor(){} setFont(){} setFontSize(){}
+    text(text){this.lines.push(text);} splitTextToSize(text){return [text];}
+    addPage(){this.pages++;}
+  }
+  a.ctx.window.jspdf={jsPDF:FakePdf};
+  const p=a.ctx.DojoProgress.period('weekly',false,new Date(2025,0,8));
+  const {name,doc}=a.ctx.DojoProgress.reportPdf(student,p);
+  assert.equal(name,'Dojo-DJ-0001-weekly-2024-12-30.pdf');
+  const text=doc.lines.join('\n');
+  assert.ok(text.includes('Weekly Progress Report'));assert.ok(text.includes('Mira'));
+  assert.ok(text.includes('Average performance: 70%'));assert.ok(text.includes('Practise kata'));
+  assert.ok(!text.includes('Second'));
+  assert.equal(a.stored().students[0].reportHistory,undefined);
+});
+test('report page exposes PDF share and the correct parent chat without sending text automatically',()=>{
+  const a=setup();a.ctx.S.students[0].phone='9876543210';
+  const view=a.ctx.DojoProgress.reportsView();
+  assert.ok(view.includes('href="https://wa.me/919876543210"'));
+  assert.ok(view.includes('data-report-share="s1"'));
+  assert.ok(view.includes('data-report-pdf="s1"'));
+  assert.ok(!view.includes('?text='));
+});
