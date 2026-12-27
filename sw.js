@@ -1,4 +1,4 @@
-const CACHE = 'dojo-shell-v2';
+const CACHE = 'dojo-shell-v3';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './progress.js', './install.js'];
 const urls = new Set(SHELL.map(p => new URL(p, self.registration.scope).href));
 self.addEventListener('install', event => {
