@@ -20,3 +20,10 @@ The Reports tab defaults to monthly and lets each student switch to weekly or of
 Reports can be saved as PDF or shared via Android's document chooser. Choose the intended parent in WhatsApp, then confirm delivery manually in the app. A shared PDF is cached inside the app and old shared files are removed at future launches.
 
 For an in-place update, the application ID and signing certificate must both match the installed copy; version code must increase. Use Actions repository variables DOJO_UPDATE_PACKAGE (the installed package ID) and DOJO_EXPECTED_CERT_SHA256 (the installed APK certificate digest from apksigner verify --print-certs), plus the original signing keystore secrets described above. The workflow compiles but does not publish any APK without these credentials; it refuses publication if the certificate differs. Never uninstall the old copy to bypass a signature mismatch. The previously generated preview signing keys were ephemeral and not retained; without one of those keys a safe in-place update to that preview is not possible.
+
+
+## One-time permanent signing migration from build #4
+
+Keep original Karate Dojo installed and export its latest JSON backup. The permanently signed app uses `com.shingaded70.karatedojo.stable` so it can be installed alongside the original without deleting data. It is displayed as Karate Dojo Stable. After restoring and verifying every record, continue using the stable copy; keep the original and backup until satisfied. Subsequent signed APKs for the stable package update it in place.
+
+On the owner's phone in Termux, install `gh`, `openjdk-17`, and `curl`. Log in as shingaded70 with `gh auth login --hostname github.com --web`. Run `android/scripts/setup-permanent-signing.sh` from the review branch. The script generates a local password-protected keystore once, registers encrypted Actions secrets and the matching public digest, and refuses to replace any different existing signing identity. Keep the keystore and its password safely separate and never expose them in logs. Build workflow after the setup is complete.
