@@ -2,6 +2,7 @@ package com.shingaded70.karatedojo;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.ClipData;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,11 +20,14 @@ import android.widget.Toast;
 import android.widget.FrameLayout;
 import android.view.WindowManager;
 import androidx.webkit.WebViewAssetLoader;
+import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.OutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
@@ -38,6 +42,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        deleteExpiredReports();
         // Insets belong to the native container, not to the WebView's HTML padding.
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
@@ -111,6 +116,10 @@ public class MainActivity extends Activity {
                     if (!name.matches("[A-Za-z0-9_.-]{1,150}") || (!"application/json".equals(type) && !"application/pdf".equals(type))) throw new IllegalArgumentException();
                     byte[] bytes = "application/pdf".equals(type) ? Base64.decode(json.getString("content"), Base64.DEFAULT) : json.getString("content").getBytes(StandardCharsets.UTF_8);
                     if (bytes.length > 16000000 || pendingFile != null) throw new IllegalArgumentException();
+                    if ("share".equals(json.optString("action")) && "application/pdf".equals(type)) {
+                        shareReport(name, bytes);
+                        return;
+                    }
                     pendingFile = bytes; pendingType = type;
                     Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name);
                     startActivityForResult(intent, SAVE);
@@ -118,6 +127,34 @@ public class MainActivity extends Activity {
             });
         }
         web.loadUrl(HOME);
+    }
+    private void deleteExpiredReports() {
+        File dir = new File(getCacheDir(), "shared-reports");
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        long cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000;
+        for (File child : files) {
+            if (child.isDirectory() && child.lastModified() < cutoff) {
+                File[] reports = child.listFiles();
+                if (reports != null) for (File report : reports) report.delete();
+                child.delete();
+            }
+        }
+    }
+    private void shareReport(String name, byte[] bytes) throws Exception {
+        if (!name.endsWith(".pdf") || bytes.length < 5 ||
+            bytes[0] != '%' || bytes[1] != 'P' || bytes[2] != 'D' || bytes[3] != 'F' || bytes[4] != '-')
+            throw new IllegalArgumentException("Not a PDF");
+        File folder = new File(new File(getCacheDir(), "shared-reports"), java.util.UUID.randomUUID().toString());
+        if (!folder.mkdirs()) throw new IllegalStateException("Cannot prepare report");
+        File report = new File(folder, name);
+        try (OutputStream out = new FileOutputStream(report)) { out.write(bytes); }
+        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".reports", report);
+        Intent send = new Intent(Intent.ACTION_SEND).setType("application/pdf");
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.setClipData(ClipData.newRawUri("Progress report", uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(Intent.createChooser(send, "Share student progress PDF"));
     }
     private void toast(String msg) { Toast.makeText(this, msg, Toast.LENGTH_LONG).show(); }
     @Override protected void onActivityResult(int request, int result, Intent data) {
