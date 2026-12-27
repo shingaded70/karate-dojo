@@ -43,12 +43,94 @@
     previous.forEach(([k, existed, value]) => { if (existed) s[k] = value; else delete s[k]; });
     return false;
   }
+  const schedule = s => ['weekly','monthly','off'].includes(s.reportSchedule) ? s.reportSchedule : 'monthly';
+  const reportPeriods = new Map();
+  function period(kind, current = false, now = new Date()) {
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let start, end;
+    if (kind === 'weekly') {
+      start = new Date(today); start.setDate(start.getDate() - (start.getDay()+6)%7 - (current?0:7));
+      end = new Date(start); end.setDate(end.getDate()+6);
+    } else {
+      start = new Date(today.getFullYear(),today.getMonth()-(current?0:1),1);
+      end = new Date(start.getFullYear(),start.getMonth()+1,0);
+    }
+    if (end > today) end = today;
+    return {kind,start:ymd(start),end:ymd(end),current,key:kind+'|'+ymd(start)+'|'+ymd(end)};
+  }
+  function report(s, p) {
+    const afterJoin = d => !safeDate(s.joined) || d >= s.joined;
+    const included = d => safeDate(d) && d>=p.start && d<=p.end && afterJoin(d);
+    const dates = Object.keys(S.att||{}).filter(d=>included(d)&&Array.isArray(S.att[d]));
+    const present = dates.filter(d=>S.att[d].includes(s.id)).length;
+    const assessments = history(s).filter(a=>included(a.date));
+    const latest = assessments[0], scores = assessments.flatMap(a=>a.scores);
+    const changes = beltHistory(s).filter(b=>included(b.date));
+    const lines = [
+      (S.settings?.dojo || 'Karate Dojo')+' | '+(p.kind==='weekly'?'Weekly':'Monthly')+' student progress report',
+      'Student: '+s.name+(s.code?' ('+s.code+')':''),
+      'Period: '+p.start+' to '+p.end,
+      'Current belt: '+s.belt,
+      'Attendance: '+(dates.length?present+'/'+dates.length+' classes ('+Math.round(100*present/dates.length)+'%)':'No classes recorded for this period.'),
+      'Assessments: '+assessments.length,
+      'Average performance: '+(scores.length?average(scores)+'%':'Not assessed this period'),
+      ...(latest ? ['Latest skill assessment ('+latest.date+'): '+skills.map((skill,i)=>skill+' '+latest.scores[i]+'%').join(', '),
+        'Instructor remarks: '+(latest.remarks||'No remarks recorded.')] : ['Instructor remarks: No assessment recorded for this period.']),
+      ...(changes.length ? ['Belt changes: '+changes.map(b=>b.date+' '+b.from+' to '+b.to).join('; ')] : []),
+      'Thank you, '+(S.settings?.inst || 'Karate instructor')
+    ];
+    return {message:lines.join('\n'),present,held:dates.length,count:assessments.length,score:scores.length?average(scores):null};
+  }
+  const sent = (s,p) => list(s,'reportHistory').find(r=>r&&r.key===p.key);
+  const eligible = (s,p) => !safeDate(s.joined)||s.joined<=p.end;
+  function recordSent(s,p) {
+    if (!eligible(s,p)||sent(s,p)) return false;
+    return commit(s,{reportHistory:list(s,'reportHistory').concat({key:p.key,kind:p.kind,start:p.start,end:p.end,sentAt:new Date().toISOString()})});
+  }
+  function reportPanel(s) {
+    const mode=schedule(s), kind=mode==='off'?'monthly':mode, current=reportPeriods.get(s.id)===true;
+    const p=period(kind,current), r=report(s,p), prior=sent(s,p);
+    const raw=String(s.phone||'').trim(), digits=raw.replace(/\D/g,''), ph=!raw.startsWith('+')&&digits.length===10?'91'+digits:digits;
+    const validPhone=/^[1-9]\d{7,14}$/.test(ph);
+    const id=esc(s.id), target=window.dojoNativeExport?'':' target="_blank" rel="noopener noreferrer"';
+    return '<div class="card report-card"><b>'+esc(s.name)+'</b><p class="progress-muted">'+esc(s.code||'')+' · '+esc(s.belt)+' belt</p>'+
+      '<label for="schedule-'+id+'">Report frequency</label><select id="schedule-'+id+'" data-report-schedule="'+id+'">'+
+      ['monthly','weekly','off'].map(k=>'<option value="'+k+'"'+(k===mode?' selected':'')+'>'+({weekly:'Weekly',monthly:'Monthly',off:'Off (manual)'})[k]+'</option>').join('')+'</select>'+
+      '<label for="period-'+id+'">Report period</label><select id="period-'+id+'" data-report-period="'+id+'"><option value="last"'+(!current?' selected':'')+'>Last completed '+kind.replace('ly','')+'</option><option value="current"'+(current?' selected':'')+'>Current '+kind.replace('ly','')+' to date</option></select>'+
+      '<p class="progress-muted">'+esc(p.start)+' to '+esc(p.end)+(prior?' · Sent (marked '+esc(prior.sentAt.slice(0,10))+')':mode==='off'?' · Manual only':current?' · In progress':' · '+(eligible(s,p)?'Pending':'Before admission'))+'</p>'+
+      '<details><summary>Preview parent report</summary><pre>'+esc(r.message)+'</pre></details>'+
+      '<div class="acts">'+(validPhone?'<a class="btn pri" href="https://wa.me/'+ph+'?text='+encodeURIComponent(r.message)+'"'+target+'>WhatsApp parent</a>':'<span class="progress-muted">Add a valid parent phone number in student details.</span>')+
+      '<button class="btn" data-report-copy="'+id+'">Copy message</button>'+
+      (!prior&&eligible(s,p)?'<button class="btn ok" data-report-sent="'+id+'">Mark sent</button>':'')+'</div>'+
+      '<p class="progress-muted">'+(list(s,'reportHistory').length?list(s,'reportHistory').length+' reports marked sent. ':'')+'Confirm delivery yourself before marking sent.</p></div>';
+  }
+  function reportsView() {
+    const due = S.students.filter(s=>schedule(s)!=='off'&&eligible(s,period(schedule(s)))&&!sent(s,period(schedule(s))));
+    const other = S.students.filter(s=>!due.includes(s));
+    return '<h2>Parent progress reports</h2><div class="card"><b>'+due.length+' pending reports</b><p class="progress-muted">Weekly reports cover Monday to Sunday; monthly reports cover a calendar month. Reports for the last completed period appear here. Choose WhatsApp to review and send to the saved parent number. No messages are sent automatically.</p></div>'+
+      (due.length?' <h2>Pending</h2>'+due.map(reportPanel).join(''):'<div class="empty">No pending reports for the last completed period.</div>')+
+      (other.length?'<h2>Other students</h2>'+other.map(reportPanel).join(''):'');
+  }
+  document.addEventListener('change',e=>{
+    const d=e.target.dataset||{}; if(!d.reportSchedule&&!d.reportPeriod)return;
+    const s=find(d.reportSchedule||d.reportPeriod); if(!s)return;
+    if(d.reportSchedule&&['weekly','monthly','off'].includes(e.target.value)) commit(s,{reportSchedule:e.target.value});
+    if(d.reportPeriod) reportPeriods.set(s.id,e.target.value==='current');
+    render();
+  });
+  document.addEventListener('click',e=>{
+    const el=e.target.closest('[data-report-copy],[data-report-sent]');if(!el)return;
+    const d=el.dataset,s=find(d.reportCopy||d.reportSent);if(!s)return;
+    const p=period(schedule(s)==='off'?'monthly':schedule(s),reportPeriods.get(s.id)===true);
+    if(d.reportCopy)copyText(report(s,p).message,el);
+    if(d.reportSent&&confirm('Have you actually sent this report to the parent?')){recordSent(s,p);render();}
+  });
   function view(s) {
     const entries = history(s), latest = entries[0], belts = Object.keys(BELTS);
     const next = belts[belts.indexOf(s.belt)+1];
     const att = attendance(s, ymd(new Date()).slice(0,7));
     const all = attendance(s);
-    let h = '<section id="progress-section"><h2>Student progress</h2><div class="stats progress-stats">'+
+    let h = '<section id="progress-section"><h2>Student progress</h2><button class="btn" data-t="reports">Open parent reports</button><div class="stats progress-stats">'+
       '<div class="stat"><b>'+(latest ? average(latest.scores)+'%' : '—')+'</b><span>Latest assessment</span></div>'+
       '<div class="stat"><b>'+(att.percent === null ? '—' : att.percent+'%')+'</b><span>This month · '+att.present+'/'+att.held+' classes</span></div>'+
       '<div class="stat"><b>'+all.present+'/'+all.held+'</b><span>Classes attended since admission</span></div></div>'+
@@ -89,5 +171,5 @@
     render();
     document.getElementById('progress-section')?.scrollIntoView({block:'start'});
   });
-  window.DojoProgress = {view, recordBelt, attendance, monthly, history};
+  window.DojoProgress = {view, recordBelt, attendance, monthly, history, period, report, reportsView, recordSent, schedule};
 })();
