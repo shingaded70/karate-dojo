@@ -81,6 +81,53 @@
     ];
     return {message:lines.join('\n'),present,held:dates.length,count:assessments.length,score:scores.length?average(scores):null};
   }
+  function reportPdf(s,p) {
+    const J=window.jspdf?.jsPDF;
+    if(!J) throw new Error('PDF tool is unavailable.');
+    const doc=new J({unit:'mm',format:'a4'});
+    const result=report(s,p), lines=result.message.split('\n');
+    const title=(p.kind==='weekly'?'Weekly':'Monthly')+' Progress Report';
+    const pageWidth=210, margin=16, contentWidth=178;
+    let y=0;
+    function heading(){
+      doc.setFillColor(22,36,59);doc.rect(0,0,pageWidth,35,'F');
+      doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(17);
+      doc.text('Karate Dojo',margin,13);
+      doc.setFontSize(12);doc.text(title,margin,23);
+      doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text(p.start+' to '+p.end,margin,30);
+      doc.setTextColor(22,36,59);y=45;
+    }
+    heading();
+    doc.setFontSize(11);doc.setFont('helvetica','normal');
+    for(const line of lines){
+      const safe=String(line).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'');
+      const wrapped=doc.splitTextToSize(safe,contentWidth);
+      for(const part of wrapped){
+        if(y>274){doc.addPage();heading();doc.setFontSize(11);doc.setFont('helvetica','normal');}
+        doc.text(part,margin,y);y+=6;
+      }
+      y+=3;
+    }
+    const code=String(s.code||s.id||'student').replace(/[^A-Za-z0-9_-]/g,'-').slice(0,48)||'student';
+    return {doc,name:'Dojo-'+code+'-'+p.kind+'-'+p.start+'.pdf'};
+  }
+  async function sendPdf(s,p,share){
+    try {
+      const {doc,name}=reportPdf(s,p);
+      if(window.dojoNativeExport){
+        const b64=doc.output('datauristring').split(',')[1];
+        if(share&&window.dojoNativeShare)window.dojoNativeShare(name,b64);
+        else window.dojoNativeExport(name,'application/pdf',b64);
+        return;
+      }
+      if(share&&typeof File!=='undefined'){
+        const file=new File([doc.output('blob')],name,{type:'application/pdf'});
+        if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:'Karate progress report'});return;}
+      }
+      doc.save(name);
+      if(share)alert('PDF downloaded. Attach it to the parent’s WhatsApp conversation.');
+    } catch(e){if(e?.name!=='AbortError')alert('Could not prepare the PDF. Check the PDF tool and try again.');}
+  }
   const sent = (s,p) => list(s,'reportHistory').find(r=>r&&r.key===p.key);
   const eligible = (s,p) => !safeDate(s.joined)||s.joined<=p.end;
   function recordSent(s,p) {
@@ -99,15 +146,15 @@
       '<label for="period-'+id+'">Report period</label><select id="period-'+id+'" data-report-period="'+id+'"><option value="last"'+(!current?' selected':'')+'>Last completed '+kind.replace('ly','')+'</option><option value="current"'+(current?' selected':'')+'>Current '+kind.replace('ly','')+' to date</option></select>'+
       '<p class="progress-muted">'+esc(p.start)+' to '+esc(p.end)+(prior?' · Sent (marked '+esc(prior.sentAt.slice(0,10))+')':mode==='off'?' · Manual only':current?' · In progress':' · '+(eligible(s,p)?'Pending':'Before admission'))+'</p>'+
       '<details><summary>Preview parent report</summary><pre>'+esc(r.message)+'</pre></details>'+
-      '<div class="acts">'+(validPhone?'<a class="btn pri" href="https://wa.me/'+ph+'?text='+encodeURIComponent(r.message)+'"'+target+'>WhatsApp parent</a>':'<span class="progress-muted">Add a valid parent phone number in student details.</span>')+
-      '<button class="btn" data-report-copy="'+id+'">Copy message</button>'+
+      '<div class="acts">'+(validPhone?'<a class="btn" href="https://wa.me/'+ph+'"'+target+'>Open parent chat</a>':'<span class="progress-muted">Add a valid parent phone number in student details.</span>')+
+      '<button class="btn pri" data-report-pdf="'+id+'">Save PDF</button><button class="btn pri" data-report-share="'+id+'">Share PDF</button>'+
       (!prior&&eligible(s,p)?'<button class="btn ok" data-report-sent="'+id+'">Mark sent</button>':'')+'</div>'+
-      '<p class="progress-muted">'+(list(s,'reportHistory').length?list(s,'reportHistory').length+' reports marked sent. ':'')+'Confirm delivery yourself before marking sent.</p></div>';
+      '<p class="progress-muted">'+(validPhone?'Parent number ends in '+esc(ph.slice(-4))+'. ':'')+(list(s,'reportHistory').length?list(s,'reportHistory').length+' reports marked sent. ':'')+'Confirm delivery yourself before marking sent.</p></div>';
   }
   function reportsView() {
     const due = S.students.filter(s=>schedule(s)!=='off'&&eligible(s,period(schedule(s)))&&!sent(s,period(schedule(s))));
     const other = S.students.filter(s=>!due.includes(s));
-    return '<h2>Parent progress reports</h2><div class="card"><b>'+due.length+' pending reports</b><p class="progress-muted">Weekly reports cover Monday to Sunday; monthly reports cover a calendar month. Reports for the last completed period appear here. Choose WhatsApp to review and send to the saved parent number. No messages are sent automatically.</p></div>'+
+    return '<h2>Parent progress reports</h2><div class="card"><b>'+due.length+' pending reports</b><p class="progress-muted">Weekly reports cover Monday to Sunday; monthly reports cover a calendar month. Reports for the last completed period appear here. Preview and save or share a PDF. Choose the correct parent chat in WhatsApp; no messages are sent automatically.</p></div>'+
       (due.length?' <h2>Pending</h2>'+due.map(reportPanel).join(''):'<div class="empty">No pending reports for the last completed period.</div>')+
       (other.length?'<h2>Other students</h2>'+other.map(reportPanel).join(''):'');
   }
@@ -119,10 +166,11 @@
     render();
   });
   document.addEventListener('click',e=>{
-    const el=e.target.closest('[data-report-copy],[data-report-sent]');if(!el)return;
-    const d=el.dataset,s=find(d.reportCopy||d.reportSent);if(!s)return;
+    const el=e.target.closest('[data-report-copy],[data-report-sent],[data-report-pdf],[data-report-share]');if(!el)return;
+    const d=el.dataset,s=find(d.reportCopy||d.reportSent||d.reportPdf||d.reportShare);if(!s)return;
     const p=period(schedule(s)==='off'?'monthly':schedule(s),reportPeriods.get(s.id)===true);
     if(d.reportCopy)copyText(report(s,p).message,el);
+    if(d.reportPdf||d.reportShare)sendPdf(s,p,!!d.reportShare);
     if(d.reportSent&&confirm('Have you actually sent this report to the parent?')){recordSent(s,p);render();}
   });
   function view(s) {
@@ -171,5 +219,5 @@
     render();
     document.getElementById('progress-section')?.scrollIntoView({block:'start'});
   });
-  window.DojoProgress = {view, recordBelt, attendance, monthly, history, period, report, reportsView, recordSent, schedule};
+  window.DojoProgress = {view, recordBelt, attendance, monthly, history, period, report, reportsView, recordSent, schedule, reportPdf};
 })();
