@@ -1,4 +1,5 @@
 plugins { id 'com.android.application' }
+def dojoBuildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
 android {
     namespace 'com.shingaded70.karatedojo'
     compileSdk 35
@@ -6,8 +7,8 @@ android {
         applicationId 'com.shingaded70.karatedojo'
         minSdk 23
         targetSdk 35
-        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
-        versionName '1.0.' + versionCode
+        versionCode = dojoBuildNumber
+        versionName = '1.0.' + dojoBuildNumber
     }
     def keyPath = System.getenv('DOJO_KEYSTORE_PATH')
     if (keyPath) {
