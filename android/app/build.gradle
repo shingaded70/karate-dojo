@@ -1,0 +1,43 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.shingaded70.karatedojo'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.shingaded70.karatedojo'
+        minSdk 23
+        targetSdk 35
+        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionName '1.0.' + versionCode
+    }
+    def keyPath = System.getenv('DOJO_KEYSTORE_PATH')
+    if (keyPath) {
+        signingConfigs {
+            release {
+                storeFile file(keyPath)
+                storePassword System.getenv('DOJO_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('DOJO_KEY_ALIAS')
+                keyPassword System.getenv('DOJO_KEY_PASSWORD')
+            }
+        }
+        buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false } }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main {
+            assets.srcDir "${buildDir}/generated/dojo-assets"
+            res.srcDir "${buildDir}/generated/dojo-res"
+        }
+    }
+}
+dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+
+tasks.register('prepareDojoAssets', Exec) {
+    workingDir rootProject.projectDir.parentFile
+    commandLine 'python3', 'android/prepare_assets.py', project.layout.buildDirectory.get().asFile.absolutePath
+    inputs.files(rootProject.projectDir.parentFile.toPath().resolve('index.html').toFile(), rootProject.file('prepare_assets.py'), rootProject.file('native.js'))
+    outputs.upToDateWhen { false }
+}
+tasks.named('preBuild').configure { dependsOn 'prepareDojoAssets' }
