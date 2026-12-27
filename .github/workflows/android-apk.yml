@@ -1,0 +1,64 @@
+name: Build Karate Dojo APK
+on:
+  push:
+    branches: [main, feature/pwa-student-progress]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-apk.yml'
+      - 'index.html'
+      - 'progress.js'
+      - 'icon-*.png'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Test existing data and progression
+        run: node --test tests/progress.test.cjs
+      - name: Package pinned PDF library
+        run: |
+          mkdir -p "$RUNNER_TEMP/dojo-pdf"
+          npm pack jspdf@2.5.1 --ignore-scripts --pack-destination "$RUNNER_TEMP/dojo-pdf"
+          tar -xzf "$RUNNER_TEMP/dojo-pdf/jspdf-2.5.1.tgz" -C "$RUNNER_TEMP/dojo-pdf" package/dist/jspdf.umd.min.js
+          echo "DOJO_JSPDF_FILE=$RUNNER_TEMP/dojo-pdf/package/dist/jspdf.umd.min.js" >> "$GITHUB_ENV"
+      - name: Build APK
+        env:
+          DOJO_SIGNING_KEYSTORE_B64: ${{ secrets.DOJO_SIGNING_KEYSTORE_B64 }}
+          DOJO_KEYSTORE_PASSWORD: ${{ secrets.DOJO_KEYSTORE_PASSWORD }}
+          DOJO_KEY_ALIAS: ${{ secrets.DOJO_KEY_ALIAS }}
+          DOJO_KEY_PASSWORD: ${{ secrets.DOJO_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dojo-apk"
+          if [[ -n "$DOJO_SIGNING_KEYSTORE_B64" ]]; then
+            umask 077
+            export DOJO_KEYSTORE_PATH="$RUNNER_TEMP/dojo-signing.jks"
+            printf '%s' "$DOJO_SIGNING_KEYSTORE_B64" | base64 --decode > "$DOJO_KEYSTORE_PATH"
+            trap 'rm -f "$DOJO_KEYSTORE_PATH"' EXIT
+            gradle --project-dir android :app:assembleRelease
+            cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/dojo-apk/Karate-Dojo.apk"
+          else
+            gradle --project-dir android :app:assembleDebug
+            cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/dojo-apk/Karate-Dojo-preview.apk"
+            echo "::warning::Preview APK has an ephemeral debug key. Do not uninstall an existing app to replace it without exporting a backup. Configure a permanent signing key for upgrades."
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$RUNNER_TEMP"/dojo-apk/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Karate-Dojo-APK
+          path: ${{ runner.temp }}/dojo-apk/*.apk
+          if-no-files-found: error
+          retention-days: 30
