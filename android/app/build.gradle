@@ -1,0 +1,57 @@
+plugins { id 'com.android.application' }
+def updatePackage = System.getenv('DOJO_UPDATE_PACKAGE') ?: 'com.shingaded70.karatedojo'
+if (!(updatePackage in ['com.shingaded70.karatedojo','com.shingaded70.karatedojo.review','com.shingaded70.karatedojo.stable'])) throw new GradleException('Unexpected application ID')
+def dojoBuildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+android {
+    namespace 'com.shingaded70.karatedojo'
+    compileSdk 35
+    defaultConfig {
+        applicationId = updatePackage
+        minSdk 23
+        targetSdk 35
+        manifestPlaceholders = [dojoLabel: updatePackage.endsWith('.stable') ? 'Karate Dojo Stable' : 'Karate Dojo']
+        versionCode = dojoBuildNumber
+        versionName = '1.0.' + dojoBuildNumber
+    }
+    def keyPath = System.getenv('DOJO_KEYSTORE_PATH')
+    if (keyPath) {
+        signingConfigs {
+            release {
+                storeFile file(keyPath)
+                storePassword System.getenv('DOJO_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('DOJO_KEY_ALIAS')
+                keyPassword System.getenv('DOJO_KEY_PASSWORD')
+            }
+        }
+        buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false } }
+    }
+    buildTypes {
+        debug {
+            // Install alongside the original preview: never force removal of the old app.
+            applicationIdSuffix '.compiletest'
+            manifestPlaceholders = [dojoLabel: 'Karate Dojo Compile Test']
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main {
+            assets.srcDir "${buildDir}/generated/dojo-assets"
+            res.srcDir "${buildDir}/generated/dojo-res"
+        }
+    }
+}
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.13.1'
+}
+
+tasks.register('prepareDojoAssets', Exec) {
+    workingDir rootProject.projectDir.parentFile
+    commandLine 'python3', 'android/prepare_assets.py', project.layout.buildDirectory.get().asFile.absolutePath
+    inputs.files(rootProject.projectDir.parentFile.toPath().resolve('index.html').toFile(), rootProject.file('prepare_assets.py'), rootProject.file('native.js'))
+    outputs.upToDateWhen { false }
+}
+tasks.named('preBuild').configure { dependsOn 'prepareDojoAssets' }

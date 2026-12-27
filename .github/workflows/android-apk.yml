@@ -1,0 +1,80 @@
+name: Build Karate Dojo APK
+on:
+  push:
+    branches: [main, feature/pwa-student-progress]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-apk.yml'
+      - 'index.html'
+      - 'progress.js'
+      - 'icon-*.png'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Test existing data and progression
+        run: node --test tests/progress.test.cjs
+      - name: Package pinned PDF library
+        run: |
+          mkdir -p "$RUNNER_TEMP/dojo-pdf"
+          npm pack jspdf@2.5.1 --ignore-scripts --pack-destination "$RUNNER_TEMP/dojo-pdf"
+          tar -xzf "$RUNNER_TEMP/dojo-pdf/jspdf-2.5.1.tgz" -C "$RUNNER_TEMP/dojo-pdf" package/dist/jspdf.umd.min.js
+          echo "DOJO_JSPDF_FILE=$RUNNER_TEMP/dojo-pdf/package/dist/jspdf.umd.min.js" >> "$GITHUB_ENV"
+      - name: Build APK or compile-check
+        id: apk
+        env:
+          DOJO_SIGNING_KEYSTORE_B64: ${{ secrets.DOJO_SIGNING_KEYSTORE_B64 }}
+          DOJO_KEYSTORE_PASSWORD: ${{ secrets.DOJO_KEYSTORE_PASSWORD }}
+          DOJO_KEY_ALIAS: ${{ secrets.DOJO_KEY_ALIAS }}
+          DOJO_KEY_PASSWORD: ${{ secrets.DOJO_KEY_PASSWORD }}
+          DOJO_UPDATE_PACKAGE: ${{ vars.DOJO_UPDATE_PACKAGE }}
+          DOJO_EXPECTED_CERT_SHA256: ${{ vars.DOJO_EXPECTED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dojo-apk"
+          if [[ -n "$DOJO_SIGNING_KEYSTORE_B64" && -n "$DOJO_UPDATE_PACKAGE" && -n "$DOJO_EXPECTED_CERT_SHA256" ]]; then
+            umask 077
+            export DOJO_KEYSTORE_PATH="$RUNNER_TEMP/dojo-signing.jks"
+            printf '%s' "$DOJO_SIGNING_KEYSTORE_B64" | base64 --decode > "$DOJO_KEYSTORE_PATH"
+            trap 'rm -f "$DOJO_KEYSTORE_PATH"' EXIT
+            gradle --project-dir android :app:assembleRelease
+            apk=android/app/build/outputs/apk/release/app-release.apk
+            verify="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+            "$verify" verify --verbose --print-certs "$apk"
+            actual=$("$verify" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | tr '[:upper:]' '[:lower:]')
+            expected=$(printf '%s' "$DOJO_EXPECTED_CERT_SHA256" | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+            if [[ ! "$expected" =~ ^[0-9a-f]{64}$ || "$actual" != "$expected" ]]; then
+              echo "::error::Signing certificate does not match the installed APK. Refusing to publish."
+              exit 1
+            fi
+            cp "$apk" "$RUNNER_TEMP/dojo-apk/Karate-Dojo-update.apk"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            unset DOJO_UPDATE_PACKAGE
+            gradle --project-dir android :app:assembleDebug
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Compile-only check. The original signing key, installed package ID, and certificate fingerprint are required for an in-place update. No new APK will be published."
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.apk.outputs.publish == 'true'
+        with:
+          name: Karate-Dojo-APK
+          path: ${{ runner.temp }}/dojo-apk/*.apk
+          if-no-files-found: error
+          retention-days: 30

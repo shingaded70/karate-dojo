@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Dojo Manager",
   "short_name": "Dojo",
-  "description": "Karate class manager: students, fees, attendance, tournaments and accounts",
+  "description": "Karate class manager: students, fees, attendance, individual student progress, tournaments and accounts",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
