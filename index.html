@@ -75,6 +75,7 @@ input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid
 <button role="tab" data-t="fees" aria-selected="true">Fees</button>
 <button role="tab" data-t="students" aria-selected="false">Students</button>
 <button role="tab" data-t="att" aria-selected="false">Attendance</button>
+<button role="tab" data-t="prog" aria-selected="false">Progress</button>
 <button role="tab" data-t="acc" aria-selected="false">Accounts</button>
 <button role="tab" data-t="syl" aria-selected="false">Syllabus</button>
 <button role="tab" data-t="tech" aria-selected="false">Techniques</button>
@@ -94,9 +95,9 @@ S.ledger=S.ledger||[];S.amt=S.amt||{};S.settings=Object.assign({dojo:'',addr:'',
   save();
 })();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
-var BELTS={White:'#f2f2f2',Yellow:'#f2d12e',Orange:'#f08a24',Green:'#2e9b4f',Blue:'#2a63c9',Brown:'#7a4a24',Black:'#111'};
+var BELTS={White:'#f2f2f2',Yellow:'#f2d12e',Orange:'#f08a24',Green:'#2e9b4f',Blue:'#2a63c9',Purple:'#7b3fe4',Red:'#e0262b',Brown:'#7a4a24',Black:'#111'};
 var PLACE={'1':'🥇 1st place','2':'🥈 2nd place','3':'🥉 3rd place','P':'Participated'};
-var tab='fees',sel=null,attDate=ymd(new Date()),attYear=new Date().getFullYear(),queue=[],qi=0,accM=ymd(new Date()).slice(0,7),Q='';
+var tab='fees',sel=null,attDate=ymd(new Date()),attYear=new Date().getFullYear(),queue=[],qi=0,accM=ymd(new Date()).slice(0,7),Q='',pType='M',pKey=ymd(new Date()).slice(0,7),pq=[],pqi=0;
 function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function money(n){return '₹'+Number(n).toLocaleString('en-IN');}
@@ -239,8 +240,8 @@ function makeBill(key){
   d.setFontSize(8);d.setTextColor(120,120,120);d.text('Thank you. This is a computer generated receipt.',W/2,200,{align:'center'});
   return {d:d,name:st.name.replace(/[^a-z0-9]+/gi,'-')+'-'+b.no+'.pdf',st:st,desc:desc,amt:amt};
 }
-function saveBill(key){var r=makeBill(key);if(r)r.d.save(r.name);}
-function shareBill(key){
+function saveBillOld(key){var r=makeBill(key);if(r)r.d.save(r.name);}
+function shareBillOld(key){
   var r=makeBill(key);if(!r)return;
   var file=new File([r.d.output('blob')],r.name,{type:'application/pdf'});
   var msg='Hi, here is the receipt for '+r.st.name+' ('+r.desc+', '+rs(r.amt)+'). Thank you!';
@@ -341,7 +342,7 @@ function applyBackup(txt){
   }catch(e){return false;}
 }
 var rstArmed=false;
-function doBackup(kind,btn){
+function doBackupOld(kind,btn){
   var txt=bkText(),name='dojo-backup-'+ymd(new Date())+'.json';
   function stamp(){S.settings.lastBackup=ymd(new Date());save();}
   if(kind==='copy'){
@@ -373,6 +374,164 @@ function doBackup(kind,btn){
 function backupView(){
   var lb=S.settings.lastBackup?'Last backup: '+fmt(new Date(S.settings.lastBackup+'T00:00')):'No backup made yet';
   return '<h2>Backup and restore</h2><div class="card"><b>'+lb+'</b><p style="margin:6px 0 10px;font-size:.9rem;color:var(--mute)">Keep a copy of all your data: students, fees, attendance, tournaments, accounts and bill settings. Save it somewhere safe, such as WhatsApp to yourself or email. Make one regularly.</p><div class="acts"><button class="btn pri" data-bk="share">Share backup</button><button class="btn" data-bk="copy">Copy backup</button><button class="btn" data-bk="file">Download file</button></div><label class="f" style="margin-top:14px">Restore: paste a backup here<textarea id="rst" rows="4" placeholder="Paste backup text" style="font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%"></textarea></label><div class="acts" style="margin-top:8px"><button class="btn" data-bk="restore">Restore from pasted text</button><label class="btn" style="cursor:pointer">Choose backup file<input type="file" id="rstf" accept=".json,application/json,text/plain" style="display:none"></label></div><p id="bkmsg" style="margin:8px 0 0;font-size:.85rem;color:var(--mute)"></p></div>';
+}
+function isNative(){var C=window.Capacitor;return !!(C&&C.isNativePlatform&&C.isNativePlatform());}
+function sharePdf(d,name,msg,st){
+  var C=window.Capacitor,P=C&&C.Plugins;
+  if(isNative()&&P&&P.Filesystem&&P.Share){
+    var b64=d.output('datauristring').split(',')[1];
+    P.Filesystem.writeFile({path:name,data:b64,directory:'CACHE'}).then(function(res){return P.Share.share({title:name,text:msg,url:res.uri,dialogTitle:'Send PDF'});}).catch(function(){alert('Could not open the share menu.');});
+    return;
+  }
+  var file=new File([d.output('blob')],name,{type:'application/pdf'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],text:msg}).catch(function(){});return;}
+  d.save(name);
+  var ph=st?phoneOf(st):'';
+  if(ph)window.open('https://wa.me/'+ph+'?text='+encodeURIComponent(msg+' (PDF attached.)'),'_blank');
+}
+function shareBill(key){var r=makeBill(key);if(!r)return;sharePdf(r.d,r.name,'Hi, here is the receipt for '+r.st.name+' ('+r.desc+', '+rs(r.amt)+'). Thank you!',r.st);}
+function saveBill(key){var r=makeBill(key);if(!r)return;if(isNative())sharePdf(r.d,r.name,'Receipt for '+r.st.name,r.st);else r.d.save(r.name);}
+function doBackup(kind,btn){
+  if(isNative()&&(kind==='share'||kind==='file')){
+    var P=window.Capacitor.Plugins,txt=bkText(),name='dojo-backup-'+ymd(new Date())+'.json';
+    if(P&&P.Filesystem&&P.Share){
+      var b64=btoa(unescape(encodeURIComponent(txt)));
+      P.Filesystem.writeFile({path:name,data:b64,directory:'CACHE'}).then(function(res){S.settings.lastBackup=ymd(new Date());save();return P.Share.share({title:'Dojo backup',url:res.uri,dialogTitle:'Save or send backup'});}).catch(function(){bkMsg('Could not open the share menu. Use Copy backup.');});
+      return;
+    }
+  }
+  doBackupOld(kind,btn);
+}
+var SK=[['kihon','Kihon (basics)'],['kata','Kata (forms)'],['kumite','Kumite (sparring)'],['fit','Fitness and flexibility'],['disc','Discipline and attitude']];
+var PLC={'1':'1st place (Gold)','2':'2nd place (Silver)','3':'3rd place (Bronze)','P':'Participated'};
+function monOf(d){var x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x;}
+function pRange(){
+  if(pType==='W'){
+    var s=new Date(pKey+'T00:00'),e=new Date(s.getFullYear(),s.getMonth(),s.getDate()+6);
+    return {from:ymd(s),to:ymd(e),label:s.getDate()+' '+MN[s.getMonth()].slice(0,3)+' to '+e.getDate()+' '+MN[e.getMonth()].slice(0,3)+' '+e.getFullYear()};
+  }
+  var y=+pKey.slice(0,4),m=+pKey.slice(5)-1;
+  return {from:pKey+'-01',to:ymd(new Date(y,m+1,0)),label:MN[m]+' '+y};
+}
+function pShift(n){
+  if(pType==='W'){var s=new Date(pKey+'T00:00');pKey=ymd(new Date(s.getFullYear(),s.getMonth(),s.getDate()+7*n));}
+  else{var y=+pKey.slice(0,4),m=+pKey.slice(5)-1;pKey=ymd(new Date(y,m+n,1)).slice(0,7);}
+}
+function pAtt(st){
+  var r=pRange(),held=0,att=0;
+  Object.keys(S.att).forEach(function(d){if(d<r.from||d>r.to)return;held++;if(S.att[d].indexOf(st.id)>=0)att++;});
+  return {held:held,att:att,pct:held?Math.round(att/held*100):0};
+}
+function ageOf(dob){var b=new Date(dob+'T00:00'),n=new Date(),a=n.getFullYear()-b.getFullYear();if(n.getMonth()<b.getMonth()||(n.getMonth()===b.getMonth()&&n.getDate()<b.getDate()))a--;return a;}
+function hexRgb(h){h=h.replace('#','');return [parseInt(h.substr(0,2),16),parseInt(h.substr(2,2),16),parseInt(h.substr(4,2),16)];}
+function nextGoal(st){
+  var ks=Object.keys(BELTS),i=ks.indexOf(st.belt);
+  if(i<0||i>=ks.length-1)return null;
+  var nb=ks[i+1],e=SYL.find(function(x){return nb==='Black'?x.k==='Black Belt':x.b===nb;});
+  return e?{belt:nb,e:e}:null;
+}
+function pHeader(){
+  return '<div class="card"><div class="acts" style="margin-bottom:10px"><button class="btn'+(pType==='W'?' pri':'')+'" data-ptype="W">Weekly</button><button class="btn'+(pType==='M'?' pri':'')+'" data-ptype="M">Monthly</button></div><div class="yr"><button class="btn" data-pnav="-1" aria-label="Previous">\u2039</button><b>'+pRange().label+'</b><button class="btn" data-pnav="1" aria-label="Next">\u203a</button></div></div>';
+}
+function pQueue(){
+  if(pq.length){
+    if(pqi>=pq.length)return '<div class="card"><b>All reports done.</b><p style="margin:6px 0 10px;color:var(--mute);font-size:.9rem">Every student in the list has been handled.</p><button class="btn pri" data-pq="stop">Close</button></div>';
+    var st=find(pq[pqi]);if(!st){pqi++;return pQueue();}
+    return '<div class="card"><b>Report '+(pqi+1)+' of '+pq.length+'</b><p style="margin:6px 0 10px">'+esc(st.name)+' \u00b7 '+esc(st.code||'')+'</p><div class="acts"><button class="btn pri" data-psend="'+st.id+'">Send report</button><button class="btn" data-pq="next">Next</button><button class="btn" data-pq="stop">Stop</button></div></div>';
+  }
+  return S.students.length?'<button class="btn pri" style="width:100%;margin-bottom:6px" data-pq="start">Send '+(pType==='W'?'weekly':'monthly')+' reports one by one ('+S.students.length+')</button>':'';
+}
+function progView(){
+  var h=pHeader()+pQueue()+'<h2>Students</h2>';
+  if(!S.students.length)h+='<div class="empty">Add students first.</div>';
+  S.students.forEach(function(st){
+    var at=pAtt(st),pr=(st.prog||{})[pType+':'+pKey],rated=pr&&Object.keys(pr.r).length;
+    h+='<div class="row">'+avatar(st)+'<div class="who"><button class="open" style="padding:0;background:none" data-open="'+st.id+'"><b>'+esc(st.name)+'</b></button><small>'+esc(st.code||'')+' \u00b7 '+at.att+'/'+at.held+' classes ('+at.pct+'%)</small><div style="margin-top:4px"><span class="tag '+(rated?'fine':'soon')+'">'+(rated?'Ratings added':'No ratings yet')+'</span></div></div><div class="acts"><button class="btn ok" data-psend="'+st.id+'">Send</button><button class="btn" data-ppdf="'+st.id+'">PDF</button></div></div>';
+  });
+  return h;
+}
+function progSection(st){
+  var pr=(st.prog||{})[pType+':'+pKey]||{r:{},note:''},at=pAtt(st);
+  var h='<h2>Progress report</h2>'+pHeader()+'<form class="card" id="progf"><div class="full"><b>Attendance:</b> '+at.att+' of '+at.held+' classes ('+at.pct+'%)</div>';
+  SK.forEach(function(x){
+    h+='<label>'+x[1]+'<select name="r_'+x[0]+'"><option value="">Not rated</option>'+[1,2,3,4,5].map(function(n){return '<option value="'+n+'"'+(pr.r[x[0]]===n?' selected':'')+'>'+n+(n===1?' - needs work':n===3?' - good':n===5?' - excellent':'')+'</option>';}).join('')+'</select></label>';
+  });
+  h+='<label class="full">Instructor remarks<textarea name="note" rows="3" placeholder="Write a short note for the parents" style="font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%">'+esc(pr.note)+'</textarea></label><button class="btn pri full" type="submit">Save ratings and remarks</button><div class="acts full"><button type="button" class="btn ok" data-psend="'+st.id+'">Send report</button><button type="button" class="btn" data-ppdf="'+st.id+'">PDF</button></div></form>';
+  return h;
+}
+function sendReport(id){
+  var st=find(id);if(!st)return;var r=makeReport(st);if(!r)return;
+  sharePdf(r.d,r.name,'Hi, here is the '+(pType==='W'?'weekly':'monthly')+' progress report of '+st.name+' ('+pRange().label+'). Thank you!',st);
+}
+function saveReport(id){
+  var st=find(id);if(!st)return;var r=makeReport(st);if(!r)return;
+  if(isNative())sharePdf(r.d,r.name,'Progress report of '+st.name,st);else r.d.save(r.name);
+}
+function makeReport(st){
+  var J=window.jspdf&&window.jspdf.jsPDF;if(!J){alert('The PDF tool did not load. Check your internet and try again.');return null;}
+  var rg=pRange(),pr=(st.prog||{})[pType+':'+pKey]||{r:{},note:''},at=pAtt(st),gl=nextGoal(st);
+  var d=new J({unit:'mm',format:'a4'}),W=210,M=14,y=0;
+  function ink(){d.setTextColor(22,36,59);}
+  d.setFillColor(22,36,59);d.rect(0,0,W,34,'F');d.setFillColor(179,32,42);d.rect(0,34,W,2,'F');
+  d.setTextColor(255,255,255);d.setFont('helvetica','bold');d.setFontSize(20);d.text(S.settings.dojo||'Karate Dojo',M,17);
+  d.setFont('helvetica','normal');d.setFontSize(9);if(S.settings.addr)d.text(d.splitTextToSize(S.settings.addr,100),M,24);
+  d.setFont('helvetica','bold');d.setFontSize(15);d.text('PROGRESS REPORT',W-M,16,{align:'right'});
+  d.setFont('helvetica','normal');d.setFontSize(10);d.text(pType==='W'?'Weekly report':'Monthly report',W-M,23,{align:'right'});d.text(rg.label,W-M,29,{align:'right'});
+  y=50;ink();d.setFont('helvetica','bold');d.setFontSize(18);d.text(st.name,M,y);
+  var bc=hexRgb(BELTS[st.belt]||'#cccccc'),lum=bc[0]*.3+bc[1]*.59+bc[2]*.11;
+  d.setFillColor(bc[0],bc[1],bc[2]);d.setDrawColor(110,110,110);d.roundedRect(W-M-38,y-8,38,10,2,2,'FD');
+  d.setFontSize(9);if(lum>140)d.setTextColor(20,20,20);else d.setTextColor(255,255,255);
+  d.text(st.belt.toUpperCase()+' BELT',W-M-19,y-1.4,{align:'center'});
+  ink();d.setFont('helvetica','normal');d.setFontSize(10);
+  var info=['ID '+(st.code||'-'),st.joined?'Admitted '+fmt(new Date(st.joined+'T00:00')):'',st.dob?'Age '+ageOf(st.dob):''].filter(Boolean);
+  d.text(info.join('    |    '),M,y+8);
+  y+=17;
+  function sec(t,need){
+    if(y+(need||20)>276){d.addPage();y=18;}
+    d.setFillColor(238,241,246);d.rect(M,y,W-2*M,8,'F');ink();d.setFont('helvetica','bold');d.setFontSize(11);d.text(t,M+3,y+5.6);
+    y+=11;d.setFont('helvetica','normal');d.setFontSize(10);
+  }
+  sec('Attendance',24);
+  d.setFillColor(225,229,236);d.rect(M,y,W-2*M,6,'F');
+  if(at.held){d.setFillColor(29,107,62);d.rect(M,y,(W-2*M)*at.pct/100,6,'F');}
+  y+=13;ink();d.text(at.held?('Attended '+at.att+' of '+at.held+' classes ('+at.pct+'%)'):'No classes were recorded in this period.',M,y);y+=8;
+  sec('Skills',56);
+  var sum=0,cnt=0;
+  SK.forEach(function(x){
+    var v=pr.r[x[0]]||0;d.setFont('helvetica','normal');d.setFontSize(10);ink();d.text(x[1],M+3,y+4.5);
+    for(var i=1;i<=5;i++){if(i<=v)d.setFillColor(179,32,42);else d.setFillColor(225,229,236);d.rect(100+(i-1)*15,y,13,6,'F');}
+    d.text(v?v+' / 5':'Not rated',W-M-3,y+4.5,{align:'right'});
+    if(v){sum+=v;cnt++;}
+    y+=8;
+  });
+  if(cnt){d.setFont('helvetica','bold');d.text('Overall: '+(sum/cnt).toFixed(1)+' / 5',M+3,y+2);y+=7;}
+  y+=1;
+  sec('Tournaments',24);
+  var tl=(st.tours||[]).filter(function(t){return t.date>=rg.from&&t.date<=rg.to;});
+  if(!tl.length){d.text('No tournaments in this period.',M+3,y);y+=8;}
+  tl.forEach(function(t){d.text(d.splitTextToSize(t.name+'  -  '+t.type+'  -  '+(PLC[t.place]||''),W-2*M-6),M+3,y);y+=6;});
+  y+=1;
+  sec('Next grading goal',36);
+  if(gl){
+    d.setFont('helvetica','bold');d.text(gl.belt+' belt  ('+gl.e.k+')',M+3,y);d.setFont('helvetica','normal');y+=7;
+    var ln=d.splitTextToSize('Required exam katas: '+gl.e.e,W-2*M-6);d.text(ln,M+3,y);y+=ln.length*5+2;
+    d.text('Typical training time: '+gl.e.t+'      Exam fee: '+rs(gl.e.f),M+3,y);y+=8;
+  }else{d.text('Further Dan gradings follow the association syllabus.',M+3,y);y+=8;}
+  y+=1;
+  sec('Instructor remarks',30);
+  var nl=d.splitTextToSize(pr.note||'No remarks added for this period.',W-2*M-6);
+  d.text(nl.slice(0,9),M+3,y);y+=Math.min(nl.length,9)*5+3;
+  var due=unpaidOf(st).length,ad=(+st.adm>0&&!st.admPaid)?+st.adm:0;
+  sec('Fees',14);
+  d.text((due||ad)?((due?due+(due===1?' month':' months')+' pending':'')+(due&&ad?' and ':'')+(ad?'admission fee '+rs(ad)+' pending':'')+' ('+rs(due*(+st.fee)+ad)+' in total)'):'All fees are up to date. Thank you!',M+3,y);
+  y+=10;
+  if(y>266){d.addPage();y=20;}
+  var sy=Math.max(y,268);
+  if(S.settings.sign){try{d.addImage(S.settings.sign,'PNG',W-M-58,sy-18,48,18);}catch(e){}}
+  d.setDrawColor(22,36,59);d.line(W-M-62,sy+1,W-M,sy+1);d.setFontSize(9);ink();
+  d.text('Authorised signatory',W-M-31,sy+6,{align:'center'});if(S.settings.inst)d.text(S.settings.inst,W-M-31,sy+11,{align:'center'});
+  d.setFontSize(8);d.setTextColor(120,120,120);d.text('Generated on '+fmt(new Date())+'. Computer generated report.',M,288);
+  return {d:d,name:'Progress-'+st.name.replace(/[^a-z0-9]+/gi,'-')+'-'+pKey+'.pdf',st:st};
 }
 function accHistory(){
   var fi=feeIncome(),rows=[];
@@ -430,7 +589,7 @@ function attSection(st){
 function render(){
   document.querySelectorAll('nav button').forEach(function(b){b.setAttribute('aria-selected',b.dataset.t===tab&&!sel);});
   var v=document.getElementById('view');
-  v.innerHTML=sel?detailView():tab==='fees'?feesView():tab==='students'?studentsView():tab==='acc'?accView():tab==='syl'?sylView():tab==='tech'?techView():attView();initSig();
+  v.innerHTML=sel?detailView():tab==='fees'?feesView():tab==='students'?studentsView():tab==='acc'?accView():tab==='prog'?progView():tab==='syl'?sylView():tab==='tech'?techView():attView();initSig();
 }
 function feesView(){
   var list=[],total=0,overdue=0,soon=0;
@@ -497,7 +656,7 @@ function detailView(){
   [].forEach(function(pd){
     h+='<div class="row"><div class="who"><b>'+MN[pd.m]+' · '+money(st.fee)+'</b><small>due '+fmt(pd.due)+'</small></div>'+badge(pd.late)+(st.phone?'<a class="btn" target="_blank" rel="noopener" href="'+waLink(st,pd)+'" data-rem="'+st.id+'|'+pd.key+'">Remind</a>':'')+'<button class="btn ok" data-paid="'+st.id+'|'+pd.key+'">Mark paid</button></div>';
   });
-  h+=attSection(st);
+  h+=attSection(st);h+=progSection(st);
   h+='<h2>Tournaments</h2><form class="card" id="tourf"><label class="full">Tournament name<input name="name" required></label><label>Date<input name="date" type="date" required value="'+ymd(new Date())+'"></label><label>Category<select name="type"><option>Kumite</option><option>Kata</option><option>Both</option></select></label><label class="full">Place secured<select name="place">'+Object.keys(PLACE).map(function(k){return '<option value="'+k+'">'+PLACE[k]+'</option>';}).join('')+'</select></label><button class="btn pri full" type="submit">Add tournament</button></form>';
   var t=(st.tours||[]).slice().sort(function(a,b){return b.date.localeCompare(a.date);});
   if(!t.length)h+='<div class="empty">No tournaments recorded yet.</div>';
@@ -515,12 +674,17 @@ function attView(){
   return h;
 }
 document.addEventListener('click',function(e){
-  var t=e.target.closest('[data-bk],[data-zoom],[data-lbclose],[data-lbzoom],[data-bill],[data-pdf],[data-sigclear],[data-admtog],[data-accm],[data-delled],[data-copy],[data-qstart],[data-qskip],[data-qquit],[data-qsend],[data-t],[data-tog],[data-yr],[data-paid],[data-del],[data-open],[data-back],[data-rem],[data-saverem],[data-autorem],[data-deltour]');if(!t)return;
+  var t=e.target.closest('[data-ptype],[data-pnav],[data-psend],[data-ppdf],[data-pq],[data-bk],[data-zoom],[data-lbclose],[data-lbzoom],[data-bill],[data-pdf],[data-sigclear],[data-admtog],[data-accm],[data-delled],[data-copy],[data-qstart],[data-qskip],[data-qquit],[data-qsend],[data-t],[data-tog],[data-yr],[data-paid],[data-del],[data-open],[data-back],[data-rem],[data-saverem],[data-autorem],[data-deltour]');if(!t)return;
   var d=t.dataset,st=sel?find(sel):null;
   if(d.t){tab=d.t;sel=null;render();return;}
   if(d.open){sel=d.open;render();window.scrollTo(0,0);return;}
   if(d.back){sel=null;tab='students';render();return;}
   if(d.rem){S.rem[d.rem]=fmt(new Date());save();setTimeout(render,300);return;}
+  if(d.ptype){pType=d.ptype;pKey=(pType==='W')?ymd(monOf(new Date())):ymd(new Date()).slice(0,7);render();return;}
+  if(d.pnav){pShift(+d.pnav);render();return;}
+  if(d.psend){sendReport(d.psend);return;}
+  if(d.ppdf){saveReport(d.ppdf);return;}
+  if(d.pq){if(d.pq==='start'){pq=S.students.map(function(x){return x.id;});pqi=0;}else if(d.pq==='next'){pqi++;}else if(d.pq==='stop'){pq=[];pqi=0;}render();return;}
   if(d.bk){doBackup(d.bk,t);return;}
   if(d.zoom){openLb(d.zoom);return;}
   if(d.lbclose){var lb=document.getElementById('lb');if(lb)lb.remove();return;}
@@ -545,15 +709,24 @@ document.addEventListener('click',function(e){
   if(d.del){if(confirm('Remove this student and their records?')){S.students=S.students.filter(function(s){return s.id!==d.del;});sel=null;save();render();}}
 });
 document.addEventListener('submit',function(e){
-  var id=e.target.id;if(['addf','editf','tourf','accf','setf'].indexOf(id)<0)return;e.preventDefault();
+  var id=e.target.id;if(['addf','editf','tourf','accf','setf','progf'].indexOf(id)<0)return;e.preventDefault();
   var f=new FormData(e.target),st=sel?find(sel):null;
   if(id==='addf'){S.students.push({id:'s'+Date.now(),code:nextCode(),name:f.get('name').trim(),belt:f.get('belt'),phone:f.get('phone').trim(),fee:+f.get('fee'),day:Math.min(28,Math.max(1,+f.get('day'))),start:(f.get('joined')||ymd(new Date())).slice(0,7),joined:f.get('joined')||ymd(new Date()),dob:f.get('dob')||'',adm:+f.get('adm')||0,admPaid:f.get('admst')==='1',admDate:f.get('admst')==='1'?ymd(new Date()):'',tours:[]});}
   if(id==='editf'&&st){st.name=f.get('name').trim();st.belt=f.get('belt');st.phone=f.get('phone').trim();st.fee=+f.get('fee');st.day=Math.min(28,Math.max(1,+f.get('day')));if(f.get('start'))st.start=f.get('start');st.dob=f.get('dob')||'';st.joined=f.get('joined')||'';st.adm=+f.get('adm')||0;var np=f.get('admst')==='1';if(np&&!st.admPaid)st.admDate=ymd(new Date());if(!np)st.admDate='';st.admPaid=np;}
+  if(id==='progf'&&st){st.prog=st.prog||{};var rr={};SK.forEach(function(x){var v=f.get('r_'+x[0]);if(v)rr[x[0]]=+v;});st.prog[pType+':'+pKey]={r:rr,note:(f.get('note')||'').trim()};}
   if(id==='setf'){var cv=document.getElementById('sig');S.settings.dojo=f.get('dojo').trim();S.settings.addr=f.get('addr').trim();S.settings.inst=f.get('inst').trim();if(cv&&cv.dirty)S.settings.sign=cv.toDataURL('image/png');}
   if(id==='accf'){S.ledger.push({id:'l'+Date.now(),date:f.get('date'),type:f.get('type'),amount:Math.max(0,+f.get('amount')||0),note:f.get('note').trim()});}
   if(id==='tourf'&&st){(st.tours=st.tours||[]).push({id:'t'+Date.now(),name:f.get('name').trim(),date:f.get('date'),type:f.get('type'),place:f.get('place')});}
   save();render();
 });
+(function(){
+  function fit(){
+    var w=window.innerWidth,sw=screen.width,touch=('ontouchstart' in window)||(navigator.maxTouchPoints>0);
+    var z=(touch&&sw&&w>700&&w>sw*1.25)?Math.min(4,w/sw):1;
+    document.documentElement.style.zoom=z>1?String(z):'';
+  }
+  fit();window.addEventListener('resize',fit);
+})();
 document.addEventListener('input',function(e){
   if(e.target.id==='q'){Q=e.target.value;var l=document.getElementById('slist');if(l)l.innerHTML=studentRows();}
 });
@@ -567,7 +740,7 @@ document.addEventListener('change',function(e){
   }
 });
 render();
-try{if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js");}}catch(e){}
+try{if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(function(){});}}catch(e){}
 </script>
 </body>
 </html>
