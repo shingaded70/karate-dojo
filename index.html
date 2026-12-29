@@ -69,7 +69,7 @@ input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid
 </style>
 </head>
 <body>
-<header><div><h1>Dojo Manager</h1><p>Students, fees, attendance and tournaments</p><div class="szb">Text size <button data-sz="-1" aria-label="Smaller text">A-</button><button data-sz="1" aria-label="Larger text">A+</button><span style="margin-left:8px;opacity:.75">Version 29 Dec B</span></div></div></header>
+<header><div><h1>Dojo Manager</h1><p>Students, fees, attendance and tournaments</p><div class="szb">Text size <button data-sz="-1" aria-label="Smaller text">A-</button><button data-sz="1" aria-label="Larger text">A+</button><span style="margin-left:8px;opacity:.75">Version 29 Dec C</span></div></div></header>
 <main>
 <nav role="tablist">
 <button role="tab" data-t="fees" aria-selected="true">Fees</button>
@@ -215,7 +215,7 @@ function feeIncomeBase(){
 function rs(n){return 'Rs. '+Number(n).toLocaleString('en-IN');}
 function makeBill(key){
   var p=key.split('|'),st=find(p[0]);if(!st)return null;
-  var J=window.jspdf&&window.jspdf.jsPDF;if(!J){alert('The PDF tool did not load. Check your internet and try again.');return null;}
+  var J=window.jspdf&&window.jspdf.jsPDF;if(!J){loadPdf(function(ok){toast(ok?'The PDF tool is ready. Please tap the button again.':'The PDF tool could not be loaded. Check your internet connection and try again.');});return null;}
   var b=S.bills[key];
   if(!b){b=S.bills[key]={no:'R'+String(S.settings.next++).padStart(4,'0'),date:ymd(new Date())};save();}
   var isAdm=p[1]==='adm',amt=isAdm?+st.adm:(S.amt[key]!=null?+S.amt[key]:+st.fee);
@@ -385,12 +385,12 @@ function sharePdf(d,name,msg,st){
   }
   var file=new File([d.output('blob')],name,{type:'application/pdf'});
   if(navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],text:msg}).catch(function(){});return;}
-  d.save(name);
+  d.save(name);toast('PDF saved to your Downloads folder.');
   var ph=st?phoneOf(st):'';
   if(ph)window.open('https://wa.me/'+ph+'?text='+encodeURIComponent(msg+' (PDF attached.)'),'_blank');
 }
 function shareBill(key){var r=makeBill(key);if(!r)return;sharePdf(r.d,r.name,'Hi, here is the receipt for '+r.st.name+' ('+r.desc+', '+rs(r.amt)+'). Thank you!',r.st);}
-function saveBill(key){var r=makeBill(key);if(!r)return;if(isNative())sharePdf(r.d,r.name,'Receipt for '+r.st.name,r.st);else r.d.save(r.name);}
+function saveBill(key){var r=makeBill(key);if(!r)return;if(isNative())sharePdf(r.d,r.name,'Receipt for '+r.st.name,r.st);else{r.d.save(r.name);toast('PDF saved to your Downloads folder.');}}
 function doBackup(kind,btn){
   if(isNative()&&(kind==='share'||kind==='file')){
     var P=window.Capacitor.Plugins,txt=bkText(),name='dojo-backup-'+ymd(new Date())+'.json';
@@ -423,7 +423,7 @@ function pAtt(st){
   return {held:held,att:att,pct:held?Math.round(att/held*100):0};
 }
 function ageOf(dob){var b=new Date(dob+'T00:00'),n=new Date(),a=n.getFullYear()-b.getFullYear();if(n.getMonth()<b.getMonth()||(n.getMonth()===b.getMonth()&&n.getDate()<b.getDate()))a--;return a;}
-function hexRgb(h){h=h.replace('#','');return [parseInt(h.substr(0,2),16),parseInt(h.substr(2,2),16),parseInt(h.substr(4,2),16)];}
+function hexRgb(h){h=String(h||'#cccccc').replace('#','');if(h.length===3)h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];return [parseInt(h.substr(0,2),16),parseInt(h.substr(2,2),16),parseInt(h.substr(4,2),16)].map(function(v){return isNaN(v)?200:v;});}
 function nextGoal(st){
   var ks=Object.keys(BELTS),i=ks.indexOf(st.belt);
   if(i<0||i>=ks.length-1)return null;
@@ -465,10 +465,10 @@ function sendReport(id){
 }
 function saveReport(id){
   var st=find(id);if(!st)return;var r=makeReport(st);if(!r)return;
-  if(isNative())sharePdf(r.d,r.name,'Progress report of '+st.name,st);else r.d.save(r.name);
+  if(isNative())sharePdf(r.d,r.name,'Progress report of '+st.name,st);else{r.d.save(r.name);toast('PDF saved to your Downloads folder.');}
 }
 function makeReport(st){
-  var J=window.jspdf&&window.jspdf.jsPDF;if(!J){alert('The PDF tool did not load. Check your internet and try again.');return null;}
+  var J=window.jspdf&&window.jspdf.jsPDF;if(!J){loadPdf(function(ok){toast(ok?'The PDF tool is ready. Please tap the button again.':'The PDF tool could not be loaded. Check your internet connection and try again.');});return null;}
   var rg=pRange(),pr=(st.prog||{})[pType+':'+pKey]||{r:{},note:''},at=pAtt(st),gl=nextGoal(st);
   var d=new J({unit:'mm',format:'a4'}),W=210,M=14,y=0;
   function ink(){d.setTextColor(22,36,59);}
@@ -534,6 +534,22 @@ function makeReport(st){
   return {d:d,name:'Progress-'+st.name.replace(/[^a-z0-9]+/gi,'-')+'-'+pKey+'.pdf',st:st};
 }
 function applyScale(){document.documentElement.style.zoom=String((window.__dz||1)*((S.settings&&S.settings.scale)||0.85));}
+function toast(msg){
+  var t=document.getElementById('toast');
+  if(!t){t=document.createElement('div');t.id='toast';t.style.cssText='position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:60;background:#16243b;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:12px;padding:12px 14px;font-size:.9rem;box-shadow:0 8px 24px rgba(0,0,0,.4)';document.body.appendChild(t);}
+  t.textContent=msg;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(function(){t.style.display='none';},7000);
+}
+function loadPdf(cb){
+  if(window.jspdf){if(cb)cb(true);return;}
+  var urls=['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js','https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'],i=0;
+  function next(){
+    if(window.jspdf){if(cb)cb(true);return;}
+    if(i>=urls.length){if(cb)cb(false);return;}
+    var sc=document.createElement('script');sc.src=urls[i++];sc.onload=next;sc.onerror=next;document.head.appendChild(sc);
+  }
+  next();
+}
+function guard(fn){try{fn();}catch(err){toast('Could not create the PDF: '+(err&&err.message?err.message:err));}}
 function accHistory(){
   var fi=feeIncome(),rows=[];
   Object.keys(fi.byM).forEach(function(k){if(fi.byM[k]>0)rows.push({d:k+'-01',type:'cr',amt:fi.byM[k],note:'Fees collected (incl. admission) · '+mlabel(k),auto:true});});
@@ -684,15 +700,15 @@ document.addEventListener('click',function(e){
   if(d.sz){var u=(S.settings.scale||0.85)+0.05*(+d.sz);S.settings.scale=Math.round(Math.max(0.6,Math.min(1.3,u))*100)/100;save();applyScale();return;}
   if(d.ptype){pType=d.ptype;pKey=(pType==='W')?ymd(monOf(new Date())):ymd(new Date()).slice(0,7);render();return;}
   if(d.pnav){pShift(+d.pnav);render();return;}
-  if(d.psend){sendReport(d.psend);return;}
-  if(d.ppdf){saveReport(d.ppdf);return;}
+  if(d.psend){guard(function(){sendReport(d.psend);});return;}
+  if(d.ppdf){guard(function(){saveReport(d.ppdf);});return;}
   if(d.pq){if(d.pq==='start'){pq=S.students.map(function(x){return x.id;});pqi=0;}else if(d.pq==='next'){pqi++;}else if(d.pq==='stop'){pq=[];pqi=0;}render();return;}
   if(d.bk){doBackup(d.bk,t);return;}
   if(d.zoom){openLb(d.zoom);return;}
   if(d.lbclose){var lb=document.getElementById('lb');if(lb)lb.remove();return;}
   if(d.lbzoom){var li=document.getElementById('lbi');if(li)li.style.width=(li.style.width==='100%'?'220%':'100%');return;}
-  if(d.bill){shareBill(d.bill);return;}
-  if(d.pdf){saveBill(d.pdf);return;}
+  if(d.bill){guard(function(){shareBill(d.bill);});return;}
+  if(d.pdf){guard(function(){saveBill(d.pdf);});return;}
   if(d.sigclear){var cv2=document.getElementById('sig');if(cv2){cv2.getContext('2d').clearRect(0,0,cv2.width,cv2.height);cv2.dirty=false;}S.settings.sign='';save();return;}
   if(d.admtog){var as=find(d.admtog);if(as){as.admPaid=!as.admPaid;as.admDate=as.admPaid?ymd(new Date()):'';save();render();}return;}
   if(d.accm){var pm=accM.split('-').map(Number);accM=ymd(new Date(pm[0],pm[1]-1+(+d.accm),1)).slice(0,7);render();return;}
@@ -729,6 +745,7 @@ document.addEventListener('submit',function(e){
   }
   fit();window.addEventListener('resize',fit);
 })();
+window.addEventListener('load',function(){setTimeout(function(){loadPdf();},2500);});
 document.addEventListener('input',function(e){
   if(e.target.id==='q'){Q=e.target.value;var l=document.getElementById('slist');if(l)l.innerHTML=studentRows();}
 });
